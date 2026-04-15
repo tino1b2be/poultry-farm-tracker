@@ -244,6 +244,10 @@ The Poultry Farm Tracker is a mobile-first, serverless web application that repl
 4. THE App SHALL use a bottom navigation bar for primary actions: Daily Entry, Dashboard, Menu
 5. THE App SHALL display numeric keyboards for all number input fields on mobile devices by using appropriate HTML input types
 6. WHILE the user is on the Daily_Entry form, THE App SHALL keep the Save button visible without scrolling on screens at least 568 pixels tall
+7. THE App SHALL include a web app manifest (manifest.json) with app name, icons (192×192 and 512×512), theme color, background color, display mode set to "standalone", and start URL set to the root path
+8. THE App SHALL register a service worker that caches the app shell (HTML, CSS, JS, icons) for offline loading
+9. WHEN a user selects "Add to Home Screen" on iOS Safari or Android Chrome, THE App SHALL install as a standalone PWA with the configured icon and app name, opening without browser chrome
+10. THE App SHALL set appropriate meta tags for mobile web app capability including apple-mobile-web-app-capable, apple-mobile-web-app-status-bar-style, and theme-color
 
 ### Requirement 17: Serverless Backend and Data Storage
 

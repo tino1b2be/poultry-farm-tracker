@@ -808,6 +808,9 @@ infra/
 ```
 frontend/
 ├── public/
+│   ├── manifest.json                 # PWA manifest (app name, icons, display: standalone)
+│   ├── icons/                        # PWA icons (192x192, 512x512)
+│   └── favicon.ico
 ├── src/
 │   ├── api/                          # API client functions (fetch wrappers)
 │   ├── components/
@@ -823,6 +826,7 @@ frontend/
 │   │   ├── validation.ts             # Form validation rules
 │   │   └── formatters.ts             # Currency, date, percentage formatting
 │   ├── types/                        # TypeScript interfaces
+│   ├── service-worker.ts             # Service worker for app shell caching
 │   └── App.tsx
 ├── package.json
 └── vite.config.ts
@@ -839,6 +843,8 @@ frontend/
 4. **Home Use valuation**: Market value is derived from the average selling price across all sales for the batch. If no sales exist yet, the user must provide an estimate. This is stored on the record so historical values don't change when new sales are recorded.
 
 5. **Invite codes as DynamoDB items**: Invite codes are stored in the same table with a GSI for direct lookup by code. The 7-day TTL is enforced at read time (check `expiresAt`), and DynamoDB TTL can auto-delete expired codes.
+
+6. **PWA (Progressive Web App)**: The app includes a `manifest.json` and service worker so users can "Add to Home Screen" on iOS/Android. It opens full-screen without browser chrome, with a custom app icon and name. The service worker caches the app shell for fast loading and basic offline resilience.
 
 6. **Calendar strip data**: The GET daily entries endpoint returns a sparse array of dates with entries. The frontend fills in the 14-day strip by checking which dates have data.
 
