@@ -11,12 +11,20 @@ Key design drivers:
 - **Multi-tenant isolation**: Each farm is a tenant. All data access is scoped by farm ID extracted from the JWT.
 - **Offline-resilient**: Forms should work with intermittent connectivity (optimistic UI, retry on save).
 - **Low cost**: Serverless pay-per-use keeps costs near zero at low scale.
+- **Multi-environment**: Separate dev and prod deployments under the `example.com` domain, with environment-specific resource naming and configuration.
 
 ## Architecture
 
 ```mermaid
 graph TB
+    subgraph "DNS & TLS"
+        R53[Route 53: example.com]
+        ACM[ACM Certificate]
+    end
+
     subgraph "Frontend (S3 + CloudFront)"
+        CF[CloudFront Distribution]
+        S3[S3 Bucket: SPA Assets]
         SPA[React SPA]
         SW[Service Worker / Cache]
     end
@@ -51,6 +59,9 @@ graph TB
         DDB[(DynamoDB Single Table)]
     end
 
+    R53 -->|A/AAAA alias| CF
+    ACM -->|TLS cert| CF
+    CF --> S3
     SPA --> COG
     SPA --> APIGW
     APIGW --> AUTH
@@ -87,13 +98,15 @@ graph TB
 
 ### Request Flow
 
-1. User opens the React SPA served from CloudFront
-2. SPA authenticates via Cognito (signup/login), receives JWT tokens
-3. All API calls include the JWT in the Authorization header
-4. API Gateway validates the JWT via the Cognito authorizer
-5. The matched Lambda extracts `farmId` and `role` from the JWT claims (or from a DynamoDB user profile lookup)
-6. Lambda performs authorization checks (role-based), validates input, reads/writes DynamoDB
-7. All DynamoDB queries are scoped by `farmId` partition key — enforcing tenant isolation at the data layer
+1. User navigates to the custom domain (e.g., `poultry-farm-tracker.example.com` for production or `dev.poultry-farm-tracker.example.com` for dev/test)
+2. Route 53 resolves the subdomain to the CloudFront distribution via an A/AAAA alias record
+3. CloudFront serves the React SPA from S3, using the ACM certificate for HTTPS
+4. SPA authenticates via Cognito (signup/login), receives JWT tokens
+5. All API calls include the JWT in the Authorization header
+6. API Gateway validates the JWT via the Cognito authorizer
+7. The matched Lambda extracts `farmId` and `role` from the JWT claims (or from a DynamoDB user profile lookup)
+8. Lambda performs authorization checks (role-based), validates input, reads/writes DynamoDB
+9. All DynamoDB queries are scoped by `farmId` partition key — enforcing tenant isolation at the data layer
 
 ### Lambda Grouping
 
@@ -116,6 +129,146 @@ Rather than one Lambda per entity, we group into logical function bundles to red
 | `reports` | GET /batches/{id}/report, GET /farms/monthly-report |
 | `teamMgmt` | POST /farms/invites, GET /farms/team, PUT /farms/team/{userId}, DELETE /farms/team/{userId} |
 
+
+### Domain & DNS Configuration
+
+The application uses subdomains under the existing `example.com` domain, which is already managed in AWS Route 53. A dedicated domain may be purchased later, but the CDK design abstracts the domain name so switching requires only a config change.
+
+#### Environment Domains
+
+| Environment | Frontend Domain | API Domain |
+|---|---|---|
+| Production | `poultry-farm-tracker.example.com` | `api.poultry-farm-tracker.example.com` |
+| Development | `dev.poultry-farm-tracker.example.com` | `api.dev.poultry-farm-tracker.example.com` |
+
+#### DNS Architecture
+
+```mermaid
+graph LR
+    subgraph "Route 53: example.com (existing hosted zone)"
+        HZ[Hosted Zone: example.com]
+        A_PROD[A/AAAA: poultry-farm-tracker]
+        A_DEV[A/AAAA: dev.poultry-farm-tracker]
+        A_API_PROD[A/AAAA: api.poultry-farm-tracker]
+        A_API_DEV[A/AAAA: api.dev.poultry-farm-tracker]
+    end
+
+    subgraph "ACM (us-east-1)"
+        CERT_PROD[Certificate: poultry-farm-tracker.example.com + api.poultry-farm-tracker.example.com]
+        CERT_DEV[Certificate: dev.poultry-farm-tracker.example.com + api.dev.poultry-farm-tracker.example.com]
+    end
+
+    subgraph "CloudFront"
+        CF_PROD[Distribution: prod]
+        CF_DEV[Distribution: dev]
+    end
+
+    subgraph "API Gateway"
+        APIGW_PROD[Custom Domain: api.poultry-farm-tracker.example.com]
+        APIGW_DEV[Custom Domain: api.dev.poultry-farm-tracker.example.com]
+    end
+
+    A_PROD -->|alias| CF_PROD
+    A_DEV -->|alias| CF_DEV
+    A_API_PROD -->|alias| APIGW_PROD
+    A_API_DEV -->|alias| APIGW_DEV
+    CERT_PROD --> CF_PROD
+    CERT_PROD --> APIGW_PROD
+    CERT_DEV --> CF_DEV
+    CERT_DEV --> APIGW_DEV
+```
+
+#### Route 53 Setup
+
+The `example.com` hosted zone already exists. The CDK stacks look up this existing hosted zone by domain name and create the necessary subdomain records:
+
+- **Frontend records**: A and AAAA alias records pointing to the CloudFront distribution
+- **API records**: A and AAAA alias records pointing to the API Gateway custom domain's regional endpoint
+
+No new hosted zones are created. All records are added as subdomains under the existing zone.
+
+#### ACM Certificate Provisioning
+
+Certificates are provisioned in `us-east-1` (required for CloudFront) using DNS validation:
+
+- **Per-environment certificate**: Each environment gets a single ACM certificate with a Subject Alternative Name (SAN) covering both the frontend and API subdomains
+  - Prod cert: `poultry-farm-tracker.example.com` + `api.poultry-farm-tracker.example.com`
+  - Dev cert: `dev.poultry-farm-tracker.example.com` + `api.dev.poultry-farm-tracker.example.com`
+- CDK's `DnsValidatedCertificate` (or `Certificate` with DNS validation) automatically creates the CNAME validation records in the Route 53 hosted zone
+- Certificates are created in a cross-region stack (us-east-1) if the main deployment region differs
+
+#### CloudFront Custom Domain Configuration
+
+Each environment's CloudFront distribution is configured with:
+- `domainNames`: The environment-specific frontend subdomain (e.g., `poultry-farm-tracker.example.com`)
+- `certificate`: The ACM certificate from us-east-1
+- `viewerProtocolPolicy`: Redirect HTTP to HTTPS
+- Route 53 A/AAAA alias records pointing to the distribution
+
+#### API Gateway Custom Domain Mapping
+
+Each environment's API Gateway HTTP API gets a custom domain:
+- **Custom domain name**: `api.poultry-farm-tracker.example.com` (prod) or `api.dev.poultry-farm-tracker.example.com` (dev)
+- **Certificate**: The same per-environment ACM certificate (regional cert in the deployment region for API Gateway)
+- **API mapping**: Maps the `$default` stage to the custom domain root path
+- **Route 53 alias**: A/AAAA records pointing to the API Gateway's regional domain name
+
+Note: API Gateway custom domains require a regional ACM certificate (in the deployment region), while CloudFront requires us-east-1. If the deployment region is not us-east-1, two certificates are needed per environment — one in us-east-1 for CloudFront and one in the deployment region for API Gateway. The CDK stacks handle this automatically.
+
+#### Cognito Callback URLs
+
+The Cognito User Pool App Client callback and logout URLs are environment-aware:
+
+| Environment | Callback URLs | Logout URLs |
+|---|---|---|
+| Production | `https://poultry-farm-tracker.example.com/auth/callback` | `https://poultry-farm-tracker.example.com/` |
+| Development | `https://dev.poultry-farm-tracker.example.com/auth/callback`, `http://localhost:5173/auth/callback` | `https://dev.poultry-farm-tracker.example.com/`, `http://localhost:5173/` |
+
+The dev environment includes `localhost:5173` (Vite dev server) for local development. Production only allows the production domain.
+
+#### Multi-Environment CDK Configuration
+
+The CDK app uses a context-based environment configuration:
+
+```typescript
+// bin/poultry-farm-app.ts
+const envName = app.node.tryGetContext('env') || 'dev'; // 'dev' | 'prod'
+
+const envConfig = {
+  dev: {
+    frontendDomain: 'dev.poultry-farm-tracker.example.com',
+    apiDomain: 'api.dev.poultry-farm-tracker.example.com',
+    parentDomain: 'example.com',
+    stackPrefix: 'PoultryDev',
+  },
+  prod: {
+    frontendDomain: 'poultry-farm-tracker.example.com',
+    apiDomain: 'api.poultry-farm-tracker.example.com',
+    parentDomain: 'example.com',
+    stackPrefix: 'PoultryProd',
+  },
+};
+```
+
+Deployment commands:
+- `cdk deploy --context env=dev --all` — deploys the dev environment
+- `cdk deploy --context env=prod --all` — deploys the prod environment
+
+Each environment gets its own set of stacks with prefixed names (e.g., `PoultryDevFrontendStack`, `PoultryProdFrontendStack`) so both can coexist in the same AWS account.
+
+#### Frontend Environment Variables
+
+The React SPA reads the API base URL from a build-time environment variable:
+
+```
+# .env.development
+VITE_API_BASE_URL=https://api.dev.poultry-farm-tracker.example.com
+
+# .env.production
+VITE_API_BASE_URL=https://api.poultry-farm-tracker.example.com
+```
+
+The API client uses `import.meta.env.VITE_API_BASE_URL` as the base for all fetch calls.
 
 ## Components and Interfaces
 
@@ -774,12 +927,13 @@ All data lives in one DynamoDB table (`PoultryFarmTable`) with a composite prima
 ```
 infra/
 ├── bin/
-│   └── poultry-farm-app.ts          # CDK app entry point
+│   └── poultry-farm-app.ts          # CDK app entry point (env context: dev | prod)
 ├── lib/
-│   ├── auth-stack.ts                 # Cognito User Pool, App Client
-│   ├── api-stack.ts                  # API Gateway, Lambda functions, IAM roles
+│   ├── dns-stack.ts                  # Route 53 hosted zone lookup, ACM certificates, DNS records
+│   ├── auth-stack.ts                 # Cognito User Pool, App Client (env-aware callback URLs)
+│   ├── api-stack.ts                  # API Gateway, Lambda functions, IAM roles, custom domain mapping
 │   ├── database-stack.ts             # DynamoDB table, GSIs
-│   └── frontend-stack.ts             # S3 bucket, CloudFront distribution
+│   └── frontend-stack.ts             # S3 bucket, CloudFront distribution with custom domain + ACM cert
 ├── lambda/
 │   ├── shared/
 │   │   ├── db.ts                     # DynamoDB client, helper functions
@@ -802,6 +956,45 @@ infra/
 │   └── team-mgmt/index.ts
 └── cdk.json
 ```
+
+#### CDK Stack Dependency Order
+
+```mermaid
+graph TD
+    DNS[DnsStack: Route 53 lookup + ACM certs] --> FE[FrontendStack: S3 + CloudFront + alias records]
+    DNS --> API[ApiStack: API Gateway + custom domain + alias records]
+    DB[DatabaseStack: DynamoDB] --> API
+    DNS --> AUTH[AuthStack: Cognito with env-aware callbacks]
+    AUTH --> API
+```
+
+The `DnsStack` is the foundation — it looks up the existing `example.com` hosted zone and provisions ACM certificates. Other stacks consume the hosted zone and certificate references to configure custom domains and create DNS records.
+
+#### dns-stack.ts Responsibilities
+
+- Look up the existing Route 53 hosted zone for `example.com` using `HostedZone.fromLookup()`
+- Provision an ACM certificate in us-east-1 (for CloudFront) with SANs for both frontend and API subdomains
+- Provision a regional ACM certificate (if deployment region ≠ us-east-1) for API Gateway custom domain
+- Export the hosted zone, certificates as stack outputs consumed by other stacks
+
+#### frontend-stack.ts Updates
+
+- Accept the ACM certificate and hosted zone as constructor props
+- Configure CloudFront `ViewerCertificate` with the custom domain and ACM cert
+- Create Route 53 A/AAAA alias records pointing to the CloudFront distribution
+- S3 bucket uses OAC (Origin Access Control) — no public access
+
+#### api-stack.ts Updates
+
+- Create an API Gateway custom domain name using the regional ACM certificate
+- Create an API mapping from the custom domain to the `$default` stage
+- Create Route 53 A/AAAA alias records pointing to the API Gateway regional endpoint
+
+#### auth-stack.ts Updates
+
+- Accept the environment name and frontend domain as constructor props
+- Configure Cognito App Client callback URLs based on environment (include localhost for dev)
+- Configure Cognito App Client logout URLs based on environment
 
 ### Frontend Project Layout
 
@@ -847,6 +1040,12 @@ frontend/
 6. **PWA (Progressive Web App)**: The app includes a `manifest.json` and service worker so users can "Add to Home Screen" on iOS/Android. It opens full-screen without browser chrome, with a custom app icon and name. The service worker caches the app shell for fast loading and basic offline resilience.
 
 6. **Calendar strip data**: The GET daily entries endpoint returns a sparse array of dates with entries. The frontend fills in the 14-day strip by checking which dates have data.
+
+8. **Domain strategy**: Subdomains under `example.com` are used for both dev and prod environments. The CDK configuration abstracts the domain name so that if a dedicated domain (e.g., `poultryfarmtracker.com`) is purchased later, only the `envConfig` object in the CDK app entry point needs to change — no stack code modifications required. Separate ACM certificates per environment avoid cross-environment blast radius.
+
+9. **Separate API subdomain**: The API uses its own subdomain (`api.poultry-farm-tracker.example.com`) rather than a path-based approach (`/api`) on the CloudFront distribution. This cleanly separates the static SPA from the dynamic API, allows independent scaling and caching policies, and simplifies CORS configuration. The frontend's `VITE_API_BASE_URL` environment variable points to the API subdomain.
+
+10. **Multi-environment isolation**: Dev and prod are deployed as separate CDK stack sets in the same AWS account, differentiated by stack name prefixes (`PoultryDev*`, `PoultryProd*`). Each environment has its own DynamoDB table, Cognito user pool, API Gateway, CloudFront distribution, and DNS records. This prevents any dev activity from affecting production.
 
 
 ## Correctness Properties
