@@ -1,0 +1,38 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Build output
+dist/
+build/
+cdk.out/
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+
+# Testing
+coverage/
+.nyc_output/
+
+# CDK
+cdk.context.json
+
+# Lambda build artifacts
+lambda/**/node_modules/
+lambda/**/*.js
+lambda/**/*.d.ts
+!lambda/**/jest.config.js
+
+# Logs
+*.log
+npm-debug.log*
