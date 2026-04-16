@@ -10,6 +10,11 @@ import { FrontendStack } from '../lib/frontend-stack';
 const app = new cdk.App();
 const envName = app.node.tryGetContext('env') || 'dev';
 
+const awsEnv: cdk.Environment = {
+  account: process.env.CDK_DEFAULT_ACCOUNT || 'YOUR_AWS_ACCOUNT_ID',
+  region: 'eu-west-1',
+};
+
 const envConfig: Record<string, {
   frontendDomain: string;
   apiDomain: string;
@@ -17,14 +22,14 @@ const envConfig: Record<string, {
   stackPrefix: string;
 }> = {
   dev: {
-    frontendDomain: 'dev.poultry-farm-tracker.example.com',
-    apiDomain: 'api.dev.poultry-farm-tracker.example.com',
+    frontendDomain: 'poultrydev.example.com',
+    apiDomain: 'api-poultrydev.example.com',
     parentDomain: 'example.com',
     stackPrefix: 'PoultryDev',
   },
   prod: {
-    frontendDomain: 'poultry-farm-tracker.example.com',
-    apiDomain: 'api.poultry-farm-tracker.example.com',
+    frontendDomain: 'poultry.example.com',
+    apiDomain: 'api-poultry.example.com',
     parentDomain: 'example.com',
     stackPrefix: 'PoultryProd',
   },
@@ -35,31 +40,36 @@ if (!config) {
   throw new Error(`Unknown environment: ${envName}. Use --context env=dev or --context env=prod`);
 }
 
-// DNS & Certificates (no dependencies)
+// DNS & Certificates
 const dnsStack = new DnsStack(app, `${config.stackPrefix}DnsStack`, {
+  env: awsEnv,
   frontendDomain: config.frontendDomain,
   apiDomain: config.apiDomain,
   parentDomain: config.parentDomain,
 });
 
-// Database (no dependencies)
-const databaseStack = new DatabaseStack(app, `${config.stackPrefix}DatabaseStack`, {});
+// Database
+const databaseStack = new DatabaseStack(app, `${config.stackPrefix}DatabaseStack`, {
+  env: awsEnv,
+});
 
-// Auth (needs env config for callback URLs)
+// Auth
 const authStack = new AuthStack(app, `${config.stackPrefix}AuthStack`, {
+  env: awsEnv,
   frontendDomain: config.frontendDomain,
   apiDomain: config.apiDomain,
   envName,
 });
 
-// API (needs database, auth, DNS/certs)
+// API (uses regional cert for API Gateway custom domain)
 const apiStack = new ApiStack(app, `${config.stackPrefix}ApiStack`, {
+  env: awsEnv,
   table: databaseStack.table,
   tableName: databaseStack.tableName,
   userPoolId: authStack.userPoolId,
   userPoolClientId: authStack.userPoolClientId,
   userPoolArn: authStack.userPoolArn,
-  certificate: dnsStack.certificate,
+  certificate: dnsStack.apiCertificate,
   hostedZone: dnsStack.hostedZone,
   apiDomain: config.apiDomain,
   envName,
@@ -68,9 +78,10 @@ apiStack.addDependency(dnsStack);
 apiStack.addDependency(databaseStack);
 apiStack.addDependency(authStack);
 
-// Frontend (needs DNS/certs)
+// Frontend (uses us-east-1 cert for CloudFront)
 const frontendStack = new FrontendStack(app, `${config.stackPrefix}FrontendStack`, {
-  certificate: dnsStack.certificate,
+  env: awsEnv,
+  certificate: dnsStack.cloudfrontCertificate,
   hostedZone: dnsStack.hostedZone,
   frontendDomain: config.frontendDomain,
 });

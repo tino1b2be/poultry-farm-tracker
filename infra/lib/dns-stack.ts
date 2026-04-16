@@ -10,25 +10,37 @@ export interface DnsStackProps extends cdk.StackProps {
 }
 
 export class DnsStack extends cdk.Stack {
-  /** The ACM certificate (us-east-1) covering both frontend and API domains */
-  public readonly certificate: acm.ICertificate;
+  /** ACM certificate for CloudFront (must be us-east-1) */
+  public readonly cloudfrontCertificate: acm.ICertificate;
+  /** ACM certificate for API Gateway (regional, same region as stack) */
+  public readonly apiCertificate: acm.ICertificate;
   /** The Route 53 hosted zone for the parent domain */
   public readonly hostedZone: route53.IHostedZone;
 
   constructor(scope: Construct, id: string, props: DnsStackProps) {
     super(scope, id, props);
 
-    // Look up the existing example.com hosted zone in Route 53
     this.hostedZone = route53.HostedZone.fromLookup(this, 'ParentHostedZone', {
       domainName: props.parentDomain,
     });
 
-    // Provision a single ACM certificate with SAN covering both frontend and API subdomains.
-    // DNS validation automatically creates the required CNAME records in the hosted zone.
-    // This stack should be deployed in us-east-1 so the certificate is valid for CloudFront.
-    this.certificate = new acm.Certificate(this, 'SiteCertificate', {
-      domainName: props.frontendDomain,
-      subjectAlternativeNames: [props.apiDomain],
+    // Import existing us-east-1 wildcard cert for CloudFront
+    const usEast1CertArn = this.node.tryGetContext('cloudfrontCertArn');
+    if (usEast1CertArn) {
+      this.cloudfrontCertificate = acm.Certificate.fromCertificateArn(
+        this, 'CloudFrontCert', usEast1CertArn,
+      );
+    } else {
+      // Fallback: create a cross-region cert (requires DnsValidatedCertificate)
+      this.cloudfrontCertificate = new acm.Certificate(this, 'CloudFrontCert', {
+        domainName: props.frontendDomain,
+        validation: acm.CertificateValidation.fromDns(this.hostedZone),
+      });
+    }
+
+    // Create a regional cert for API Gateway custom domain (same region as stack)
+    this.apiCertificate = new acm.Certificate(this, 'ApiRegionalCert', {
+      domainName: props.apiDomain,
       validation: acm.CertificateValidation.fromDns(this.hostedZone),
     });
   }
