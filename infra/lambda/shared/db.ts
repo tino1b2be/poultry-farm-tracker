@@ -1,3 +1,38 @@
+// ── Key-building helpers ──────────────────────────────────────────────
+// Pure functions that construct DynamoDB PK/SK values according to the
+// single-table design documented in the design doc.
+
+/** Build a farm-scoped partition key: FARM#{farmId} */
+export function farmPK(farmId: string): string {
+  return `FARM#${farmId}`;
+}
+
+/** Build a batch-scoped partition key: FARM#{farmId}#BATCH#{batchId} */
+export function batchPK(farmId: string, batchId: string): string {
+  return `FARM#${farmId}#BATCH#${batchId}`;
+}
+
+// ── Sort-key builders ────────────────────────────────────────────────
+
+export const SK = {
+  meta: (): string => 'META',
+  batch: (batchId: string): string => `BATCH#${batchId}`,
+  daily: (date: string): string => `DAILY#${date}`,
+  feed: (date: string, recordId: string): string => `FEED#${date}#${recordId}`,
+  birdSale: (date: string, recordId: string): string => `BIRDSALE#${date}#${recordId}`,
+  eggSale: (date: string, recordId: string): string => `EGGSALE#${date}#${recordId}`,
+  expense: (date: string, recordId: string): string => `EXPENSE#${date}#${recordId}`,
+  vaccination: (date: string, recordId: string): string => `VAC#${date}#${recordId}`,
+  mortality: (date: string, recordId: string): string => `MORT#${date}#${recordId}`,
+  inventory: (itemName: string, date: string, recordId: string): string =>
+    `INV#${itemName}#${date}#${recordId}`,
+  homeUse: (date: string, recordId: string): string => `HOMEUSE#${date}#${recordId}`,
+  user: (userId: string): string => `USER#${userId}`,
+  invite: (code: string): string => `INVITE#${code}`,
+} as const;
+
+// ── DynamoDB client setup ────────────────────────────────────────────
+
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import {
   DynamoDBDocumentClient,
@@ -5,6 +40,7 @@ import {
   PutCommand,
   QueryCommand,
   UpdateCommand,
+  DeleteCommand,
 } from '@aws-sdk/lib-dynamodb';
 
 const client = new DynamoDBClient({});
@@ -102,4 +138,13 @@ export async function updateItem(
     }),
   );
   return (result.Attributes as Record<string, unknown>) ?? null;
+}
+
+export async function deleteItem(pk: string, sk: string): Promise<void> {
+  await docClient.send(
+    new DeleteCommand({
+      TableName: TABLE_NAME,
+      Key: { PK: pk, SK: sk },
+    }),
+  );
 }
