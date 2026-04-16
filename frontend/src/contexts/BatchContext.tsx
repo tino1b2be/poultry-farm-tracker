@@ -44,8 +44,8 @@ export function BatchProvider({ children }: { children: ReactNode }) {
     }
     try {
       setLoading(true);
-      const { data } = await apiClient<{ batches: Batch[] }>('/batches');
-      const all = data.batches || [];
+      const { data } = await apiClient<{ active: Batch[]; archived: Batch[] }>('/batches');
+      const all = [...(data.active || []), ...(data.archived || [])];
       setBatches(all);
       // Auto-select first active batch if none selected
       const active = all.filter((b) => b.status === 'active');

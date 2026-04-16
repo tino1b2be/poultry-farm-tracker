@@ -12,7 +12,7 @@ export const createFarmSchema = z.object({
 // --- Batch ---
 export const createBatchSchema = z.object({
   flockType: z.enum(['broiler', 'layer']),
-  name: z.string().min(1, 'Batch name is required'),
+  name: z.string().optional(),
   birdsStocked: z.number().int().positive('Birds stocked must be a positive integer'),
   startDate: dateString,
   initialInvestment: z.number().nonnegative('Initial investment must be non-negative'),

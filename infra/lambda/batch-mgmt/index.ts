@@ -78,7 +78,7 @@ async function handleCreateBatch(
 
   const {
     flockType,
-    name,
+    name: providedName,
     birdsStocked,
     startDate,
     initialInvestment,
@@ -88,6 +88,8 @@ async function handleCreateBatch(
   } = parsed.data;
 
   const batchId = randomUUID();
+  const shortId = batchId.slice(0, 8).toUpperCase();
+  const name = providedName?.trim() || `${flockType === 'broiler' ? 'Broiler' : 'Layer'}-${shortId}`;
   const now = new Date().toISOString();
   const today = now.slice(0, 10); // YYYY-MM-DD
 

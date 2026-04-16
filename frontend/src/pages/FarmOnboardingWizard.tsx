@@ -106,7 +106,6 @@ export default function FarmOnboardingWizard() {
     const invest = Number(initialInvestment);
     const chick = Number(chickCost);
 
-    if (!batchName.trim()) { setError('Batch name is required.'); return; }
     if (!birds || birds <= 0) { setError('Birds stocked must be a positive number.'); return; }
     if (invest < 0) { setError('Initial investment cannot be negative.'); return; }
     if (chick < 0) { setError('Chick cost cannot be negative.'); return; }
@@ -144,7 +143,6 @@ export default function FarmOnboardingWizard() {
       /* 2. Create first batch */
       const batchBody: Record<string, unknown> = {
         flockType,
-        name: batchName.trim(),
         birdsStocked: birds,
         startDate,
         initialInvestment: invest,
@@ -217,10 +215,6 @@ export default function FarmOnboardingWizard() {
               <option value="broiler">Broiler (meat birds)</option>
               <option value="layer">Layer (egg production)</option>
             </select>
-          </div>
-          <div style={fieldGap}>
-            <label style={label} htmlFor="batchName">Batch Name *</label>
-            <input id="batchName" style={input} value={batchName} onChange={e => setBatchName(e.target.value)} placeholder="e.g. Batch 1 — Jan 2025" />
           </div>
           <div style={fieldGap}>
             <label style={label} htmlFor="birdsStocked">Birds Stocked *</label>

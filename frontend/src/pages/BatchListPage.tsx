@@ -47,7 +47,6 @@ export default function BatchListPage() {
         method: 'POST',
         body: {
           flockType: form.flockType,
-          name: form.name,
           birdsStocked: Number(form.birdsStocked),
           startDate: form.startDate,
           initialInvestment: Number(form.initialInvestment),
@@ -153,10 +152,6 @@ export default function BatchListPage() {
             </select>
           </label>
           <label style={{ display: 'block', marginBottom: 8, fontSize: '0.85rem' }}>
-            Batch Name
-            <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} style={inputStyle} />
-          </label>
-          <label style={{ display: 'block', marginBottom: 8, fontSize: '0.85rem' }}>
             Birds Stocked
             <input type="number" inputMode="numeric" value={form.birdsStocked} onChange={(e) => setForm({ ...form, birdsStocked: e.target.value })} style={inputStyle} />
           </label>
@@ -184,7 +179,7 @@ export default function BatchListPage() {
               <input type="number" inputMode="numeric" value={form.expectedLayingAge} onChange={(e) => setForm({ ...form, expectedLayingAge: e.target.value })} style={inputStyle} />
             </label>
           )}
-          <button onClick={handleCreate} disabled={saving || !form.name || !form.birdsStocked} style={{ width: '100%', minHeight: 44, borderRadius: 8, border: 'none', background: '#2196f3', color: '#fff', fontWeight: 600, cursor: 'pointer', fontSize: '1rem', opacity: saving ? 0.6 : 1 }}>
+          <button onClick={handleCreate} disabled={saving || !form.birdsStocked} style={{ width: '100%', minHeight: 44, borderRadius: 8, border: 'none', background: '#2196f3', color: '#fff', fontWeight: 600, cursor: 'pointer', fontSize: '1rem', opacity: saving ? 0.6 : 1 }}>
             {saving ? 'Creating…' : 'Create Batch'}
           </button>
         </div>
