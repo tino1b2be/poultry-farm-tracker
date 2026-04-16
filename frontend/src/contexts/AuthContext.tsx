@@ -106,8 +106,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
       if (res.ok) {
         const data = await res.json();
-        if (data.farmId) {
-          setFarm({ farmId: data.farmId, name: data.name, role: data.role });
+        // GET /farms/me returns { farms: [...] }
+        const farms = data.farms || [];
+        if (farms.length > 0) {
+          const f = farms[0];
+          setFarm({ farmId: f.farmId, name: f.name, role: f.role });
         }
       }
     } catch {
