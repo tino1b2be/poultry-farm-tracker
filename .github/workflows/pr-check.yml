@@ -1,0 +1,36 @@
+name: PR Check
+
+on:
+  pull_request:
+    branches: [main, dev]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: infra/package-lock.json
+
+      - name: Install infra dependencies
+        run: npm ci
+        working-directory: infra
+
+      - name: Run backend tests
+        run: npx vitest --run
+        working-directory: infra
+
+      - name: Install frontend dependencies
+        run: npm ci
+        working-directory: frontend
+
+      - name: TypeScript check frontend
+        run: npx tsc -b --noEmit
+        working-directory: frontend
+
+      - name: Build frontend (verify it compiles)
+        run: npm run build
+        working-directory: frontend

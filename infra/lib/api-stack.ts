@@ -152,15 +152,17 @@ export class ApiStack extends cdk.Stack {
     httpApi.addRoutes({ path: '/batches/{id}/home-use', methods: [apigwv2.HttpMethod.POST], integration: homeUseIntegration, authorizer });
     httpApi.addRoutes({ path: '/batches/{id}/home-use', methods: [apigwv2.HttpMethod.GET], integration: homeUseIntegration, authorizer });
 
-    // dashboard: GET /batches/{id}/dashboard
+    // dashboard: GET /farms/dashboard, GET /batches/{id}/dashboard
+    httpApi.addRoutes({ path: '/farms/dashboard', methods: [apigwv2.HttpMethod.GET], integration: dashboardIntegration, authorizer });
     httpApi.addRoutes({ path: '/batches/{id}/dashboard', methods: [apigwv2.HttpMethod.GET], integration: dashboardIntegration, authorizer });
 
     // reports: GET /batches/{id}/report, GET /farms/monthly-report
     httpApi.addRoutes({ path: '/batches/{id}/report', methods: [apigwv2.HttpMethod.GET], integration: reportsIntegration, authorizer });
     httpApi.addRoutes({ path: '/farms/monthly-report', methods: [apigwv2.HttpMethod.GET], integration: reportsIntegration, authorizer });
 
-    // teamMgmt: POST /farms/invites, GET /farms/team, PUT /farms/team/{userId}, DELETE /farms/team/{userId}
+    // teamMgmt: POST /farms/invites, POST /farms/join, GET /farms/team, PUT /farms/team/{userId}, DELETE /farms/team/{userId}
     httpApi.addRoutes({ path: '/farms/invites', methods: [apigwv2.HttpMethod.POST], integration: teamMgmtIntegration, authorizer });
+    httpApi.addRoutes({ path: '/farms/join', methods: [apigwv2.HttpMethod.POST], integration: teamMgmtIntegration, authorizer });
     httpApi.addRoutes({ path: '/farms/team', methods: [apigwv2.HttpMethod.GET], integration: teamMgmtIntegration, authorizer });
     httpApi.addRoutes({ path: '/farms/team/{userId}', methods: [apigwv2.HttpMethod.PUT], integration: teamMgmtIntegration, authorizer });
     httpApi.addRoutes({ path: '/farms/team/{userId}', methods: [apigwv2.HttpMethod.DELETE], integration: teamMgmtIntegration, authorizer });

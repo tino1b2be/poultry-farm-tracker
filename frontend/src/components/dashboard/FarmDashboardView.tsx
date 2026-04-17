@@ -1,0 +1,165 @@
+import { useState, useEffect } from 'react';
+import { apiClient } from '../../api/client';
+import DateRangeSelector from './DateRangeSelector';
+import MetricCard from './MetricCard';
+import ProfitAllocationViz from './ProfitAllocationViz';
+import ChartPanel from './ChartPanel';
+
+export interface FarmDashboardData {
+  activeBatchCount: number;
+  core: {
+    totalLiveBirds: number;
+    totalMortality: number;
+    totalFeedKg: number;
+    totalWaterL: number;
+    totalBirdsSold: number;
+    totalRemainingStock: number;
+    totalSalesRevenue: number;
+    totalFeedCost: number;
+    totalOtherExpenses: number;
+    totalCosts: number;
+    totalProfitOrLoss: number;
+    totalHomeUseMarketValue: number;
+  };
+  financial: {
+    totalInvestment: number;
+    overallROI: number | null;
+    overallCostPerBird: number;
+  };
+  profitAllocation: {
+    reinvestment: number;
+    emergencyReserve: number;
+    parentsSalary: number;
+  };
+  trends: {
+    dailyFeed: Array<{ date: string; feedKg: number }>;
+    revenueVsExpenses: Array<{ date: string; revenue: number; expenses: number }>;
+    cumulativeProfitLoss: Array<{ date: string; value: number }>;
+  };
+}
+
+const fmt = (v: number | null | undefined, decimals = 2): string | null => {
+  if (v === null || v === undefined) return null;
+  return Number(v).toFixed(decimals);
+};
+
+export default function FarmDashboardView() {
+  const [data, setData] = useState<FarmDashboardData | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [startDate, setStartDate] = useState<string | null>(null);
+  const [endDate, setEndDate] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      setLoading(true);
+      setError('');
+      try {
+        const params = new URLSearchParams();
+        if (startDate) params.set('startDate', startDate);
+        if (endDate) params.set('endDate', endDate);
+        const qs = params.toString();
+        const path = `/farms/dashboard${qs ? `?${qs}` : ''}`;
+        const { data: d } = await apiClient<FarmDashboardData>(path);
+        if (!cancelled) setData(d);
+      } catch {
+        if (!cancelled) setError('Failed to load farm dashboard data.');
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [startDate, endDate]);
+
+  const handleDateChange = (start: string | null, end: string | null) => {
+    setStartDate(start);
+    setEndDate(end);
+  };
+
+  const gridStyle: React.CSSProperties = {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))',
+    gap: '0.5rem',
+    marginBottom: '0.75rem',
+  };
+
+  const sectionTitle = (text: string) => (
+    <div style={{ fontSize: '0.9rem', fontWeight: 600, margin: '0.75rem 0 0.4rem', color: '#444' }}>{text}</div>
+  );
+
+  if (loading && !data) {
+    return (
+      <div>
+        <DateRangeSelector startDate={startDate} endDate={endDate} onChange={handleDateChange} />
+        <div style={{ textAlign: 'center', color: '#666', padding: '2rem 0' }}>Loading farm dashboard…</div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div>
+        <DateRangeSelector startDate={startDate} endDate={endDate} onChange={handleDateChange} />
+        <div style={{ color: '#d32f2f', textAlign: 'center', padding: '1rem 0' }}>{error}</div>
+      </div>
+    );
+  }
+
+  if (data && data.activeBatchCount === 0) {
+    return (
+      <div>
+        <DateRangeSelector startDate={startDate} endDate={endDate} onChange={handleDateChange} />
+        <div style={{ textAlign: 'center', padding: '2rem 0' }}>
+          <p style={{ color: '#666' }}>No active batches. Create a batch to see farm-wide metrics.</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!data) return null;
+
+  return (
+    <div>
+      <DateRangeSelector startDate={startDate} endDate={endDate} onChange={handleDateChange} />
+
+      {loading && <div style={{ textAlign: 'center', color: '#666', padding: '0.5rem 0' }}>Updating…</div>}
+
+      {sectionTitle('Core Metrics')}
+      <div style={gridStyle}>
+        <MetricCard label="Live Birds" value={data.core.totalLiveBirds} />
+        <MetricCard label="Mortality" value={data.core.totalMortality} />
+        <MetricCard label="Feed Used" value={fmt(data.core.totalFeedKg, 1)} unit="kg" />
+        <MetricCard label="Water Used" value={fmt(data.core.totalWaterL, 1)} unit="L" />
+        <MetricCard label="Birds Sold" value={data.core.totalBirdsSold} />
+        <MetricCard label="Remaining Stock" value={data.core.totalRemainingStock} />
+        <MetricCard label="Sales Revenue" value={`${fmt(data.core.totalSalesRevenue)}`} />
+        <MetricCard label="Feed Cost" value={`${fmt(data.core.totalFeedCost)}`} />
+        <MetricCard label="Other Expenses" value={`${fmt(data.core.totalOtherExpenses)}`} />
+        <MetricCard label="Total Costs" value={`${fmt(data.core.totalCosts)}`} />
+        <MetricCard label="Profit / Loss" value={`${fmt(data.core.totalProfitOrLoss)}`} color={data.core.totalProfitOrLoss >= 0 ? '#4caf50' : '#d32f2f'} />
+        <MetricCard label="Home Use Value" value={`${fmt(data.core.totalHomeUseMarketValue)}`} />
+      </div>
+
+      {sectionTitle('Financial Metrics')}
+      <div style={gridStyle}>
+        <MetricCard label="Total Investment" value={`${fmt(data.financial.totalInvestment)}`} />
+        <MetricCard label="ROI" value={data.financial.overallROI !== null ? `${fmt(data.financial.overallROI, 1)}%` : null} />
+        <MetricCard label="Cost / Bird" value={`${fmt(data.financial.overallCostPerBird)}`} />
+      </div>
+
+      <ProfitAllocationViz
+        reinvestment={data.profitAllocation.reinvestment}
+        emergencyReserve={data.profitAllocation.emergencyReserve}
+        parentsSalary={data.profitAllocation.parentsSalary}
+      />
+
+      <div style={{ marginTop: '0.75rem' }}>
+        {sectionTitle('Trends')}
+        <ChartPanel title="Combined Feed Consumption" type="line" data={data.trends.dailyFeed} dataKey="feedKg" />
+        <ChartPanel title="Revenue vs Expenses" type="line" data={data.trends.revenueVsExpenses} dataKey="revenue" secondaryDataKey="expenses" color="#4caf50" secondaryColor="#f44336" />
+        <ChartPanel title="Cumulative Profit / Loss" type="line" data={data.trends.cumulativeProfitLoss} dataKey="value" color="#2196f3" />
+      </div>
+    </div>
+  );
+}

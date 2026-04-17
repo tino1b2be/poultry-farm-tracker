@@ -174,7 +174,7 @@ export default function DailyEntryForm() {
       setSuccessMsg('Entry saved successfully!');
       // Update calendar strip
       setEntryDates((prev) => new Set([...prev, selectedDate]));
-      setTimeout(() => setSuccessMsg(''), 3000);
+      setTimeout(() => setSuccessMsg(''), 5000);
     } catch (err: unknown) {
       const msg = (err as { message?: string })?.message || 'Failed to save entry';
       setError(msg);
@@ -204,8 +204,59 @@ export default function DailyEntryForm() {
         flexDirection: 'column',
         minHeight: 'calc(100vh - 120px)',
         maxHeight: 'calc(100vh - 120px)',
+        position: 'relative',
       }}
     >
+      {/* Toast success message — fixed overlay so it's always visible */}
+      {successMsg && (
+        <div
+          role="alert"
+          style={{
+            position: 'fixed',
+            top: 60,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 1000,
+            padding: '12px 24px',
+            background: '#2e7d32',
+            color: '#fff',
+            borderRadius: 10,
+            fontWeight: 600,
+            fontSize: '0.95rem',
+            boxShadow: '0 4px 12px rgba(0,0,0,0.2)',
+            textAlign: 'center',
+            maxWidth: '90vw',
+          }}
+        >
+          ✅ {successMsg}
+        </div>
+      )}
+
+      {/* Toast error message — fixed overlay */}
+      {error && (
+        <div
+          role="alert"
+          style={{
+            position: 'fixed',
+            top: 60,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 1000,
+            padding: '12px 24px',
+            background: '#c62828',
+            color: '#fff',
+            borderRadius: 10,
+            fontWeight: 600,
+            fontSize: '0.95rem',
+            boxShadow: '0 4px 12px rgba(0,0,0,0.2)',
+            textAlign: 'center',
+            maxWidth: '90vw',
+          }}
+        >
+          {error}
+        </div>
+      )}
+
       {/* Calendar Strip */}
       <div style={{ padding: '8px 12px 0', background: '#fafafa', borderBottom: '1px solid #e0e0e0' }}>
         <CalendarStrip
@@ -239,42 +290,6 @@ export default function DailyEntryForm() {
 
         {loadingEntry && (
           <p style={{ textAlign: 'center', color: '#666', fontSize: '0.9rem' }}>Loading entry…</p>
-        )}
-
-        {/* Success message */}
-        {successMsg && (
-          <div
-            role="alert"
-            style={{
-              padding: '10px 14px',
-              background: '#c8e6c9',
-              color: '#2e7d32',
-              borderRadius: 8,
-              marginBottom: 12,
-              fontWeight: 600,
-              textAlign: 'center',
-            }}
-          >
-            ✅ {successMsg}
-          </div>
-        )}
-
-        {/* Error message */}
-        {error && (
-          <div
-            role="alert"
-            style={{
-              padding: '10px 14px',
-              background: '#ffcdd2',
-              color: '#c62828',
-              borderRadius: 8,
-              marginBottom: 12,
-              fontWeight: 600,
-              textAlign: 'center',
-            }}
-          >
-            {error}
-          </div>
         )}
 
         {/* Feed */}

@@ -88,9 +88,22 @@ async function handleCreateBatch(
   } = parsed.data;
 
   const batchId = randomUUID();
-  const shortId = batchId.slice(0, 8).toUpperCase();
-  const name = providedName?.trim() || `${flockType === 'broiler' ? 'Broiler' : 'Layer'}-${shortId}`;
   const now = new Date().toISOString();
+
+  // Friendly batch name generation
+  let name: string;
+  if (providedName?.trim()) {
+    name = providedName.trim();
+  } else {
+    const pluralType = flockType === 'broiler' ? 'Broilers' : 'Layers';
+    // Query existing batches for this farm to determine suffix
+    const existingBatches = await query(farmPK(farmId), 'BATCH#');
+    const sameTypeDateCount = existingBatches.filter(
+      (b) => b.flockType === flockType && b.startDate === startDate,
+    ).length;
+    const suffix = String.fromCharCode(65 + sameTypeDateCount);
+    name = `${pluralType}-${startDate}-${suffix}`;
+  }
   const today = now.slice(0, 10); // YYYY-MM-DD
 
   // Calculate bird age if start date is in the past or today

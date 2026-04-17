@@ -1,0 +1,76 @@
+name: Deploy Prod
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: eu-west-1
+  CDK_ENV: prod
+  # These will need to be updated after first prod deployment creates the resources
+  S3_BUCKET: poultry.example.com-assets
+  CLOUDFRONT_DIST_ID: ${{ secrets.PROD_CLOUDFRONT_DIST_ID }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: infra/package-lock.json
+
+      - name: Install infra dependencies
+        run: npm ci
+        working-directory: infra
+
+      - name: Run backend tests
+        run: npx vitest --run
+        working-directory: infra
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: infra/package-lock.json
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Install infra dependencies
+        run: npm ci
+        working-directory: infra
+
+      - name: CDK deploy
+        run: npx cdk deploy --all --context env=${{ env.CDK_ENV }} --require-approval never
+        working-directory: infra
+
+      - name: Install frontend dependencies
+        run: npm ci
+        working-directory: frontend
+
+      - name: Build frontend
+        run: npm run build
+        working-directory: frontend
+
+      - name: Deploy frontend to S3
+        run: aws s3 sync dist/ s3://${{ env.S3_BUCKET }}/ --delete
+        working-directory: frontend
+
+      - name: Invalidate CloudFront cache
+        if: env.CLOUDFRONT_DIST_ID != ''
+        run: aws cloudfront create-invalidation --distribution-id ${{ env.CLOUDFRONT_DIST_ID }} --paths '/*'

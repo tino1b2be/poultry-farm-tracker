@@ -10,11 +10,12 @@ interface MonthlyReport {
   totalMortality: number;
   totalBirdsSold: number;
   totalEggsCollected: number;
-  salesRevenue: number;
-  feedCosts: number;
-  otherExpenses: number;
+  totalSalesRevenue: number;
+  totalFeedCost: number;
+  totalOtherExpenses: number;
   totalCosts: number;
   profitOrLoss: number;
+  homeUseMarketValue?: number;
 }
 
 interface BatchReport {
@@ -27,11 +28,15 @@ interface BatchReport {
 
 type Tab = 'monthly' | 'batch';
 
+/** Safe number formatting — returns "0" / "0.00" when value is null/undefined */
+function fmt(v: number | null | undefined, decimals = 2): string {
+  return (v ?? 0).toFixed(decimals);
+}
+
 export default function ReportsPage() {
   const { batches, activeBatch } = useBatch();
   const [tab, setTab] = useState<Tab>('monthly');
 
-  // Monthly report state
   const now = new Date();
   const [month, setMonth] = useState(now.getMonth() + 1);
   const [year, setYear] = useState(now.getFullYear());
@@ -39,7 +44,6 @@ export default function ReportsPage() {
   const [monthlyLoading, setMonthlyLoading] = useState(false);
   const [monthlyError, setMonthlyError] = useState('');
 
-  // Batch report state
   const [selectedBatchId, setSelectedBatchId] = useState(activeBatch?.batchId || '');
   const [batchData, setBatchData] = useState<BatchReport | null>(null);
   const [batchLoading, setBatchLoading] = useState(false);
@@ -129,16 +133,17 @@ export default function ReportsPage() {
           {monthlyError && <div style={{ color: '#d32f2f', textAlign: 'center' }}>{monthlyError}</div>}
           {monthlyData && (
             <div style={{ background: '#fff', borderRadius: 10, padding: '0.75rem', boxShadow: '0 1px 3px rgba(0,0,0,0.08)' }}>
-              {row('Feed Used', `${monthlyData.totalFeedKg.toFixed(1)} kg`)}
-              {row('Water Used', `${monthlyData.totalWaterL.toFixed(1)} L`)}
-              {row('Mortality', monthlyData.totalMortality)}
-              {row('Birds Sold', monthlyData.totalBirdsSold)}
-              {row('Eggs Collected', monthlyData.totalEggsCollected)}
-              {row('Sales Revenue', `$${monthlyData.salesRevenue.toFixed(2)}`)}
-              {row('Feed Costs', `$${monthlyData.feedCosts.toFixed(2)}`)}
-              {row('Other Expenses', `$${monthlyData.otherExpenses.toFixed(2)}`)}
-              {row('Total Costs', `$${monthlyData.totalCosts.toFixed(2)}`)}
-              {row('Profit / Loss', `$${monthlyData.profitOrLoss.toFixed(2)}`)}
+              {row('Feed Used', `${fmt(monthlyData.totalFeedKg, 1)} kg`)}
+              {row('Water Used', `${fmt(monthlyData.totalWaterL, 1)} L`)}
+              {row('Mortality', monthlyData.totalMortality ?? 0)}
+              {row('Birds Sold', monthlyData.totalBirdsSold ?? 0)}
+              {row('Eggs Collected', monthlyData.totalEggsCollected ?? 0)}
+              {row('Sales Revenue', `$${fmt(monthlyData.totalSalesRevenue)}`)}
+              {row('Feed Costs', `$${fmt(monthlyData.totalFeedCost)}`)}
+              {row('Other Expenses', `$${fmt(monthlyData.totalOtherExpenses)}`)}
+              {row('Total Costs', `$${fmt(monthlyData.totalCosts)}`)}
+              {row('Profit / Loss', `$${fmt(monthlyData.profitOrLoss)}`)}
+              {monthlyData.homeUseMarketValue != null && row('Home Use Value', `$${fmt(monthlyData.homeUseMarketValue)}`)}
               <button onClick={() => window.print()} aria-label="Print report" style={{ marginTop: '0.75rem', width: '100%', minHeight: 44, borderRadius: 8, border: '1px solid #ccc', background: '#fff', cursor: 'pointer', fontSize: '0.95rem' }}>
                 🖨️ Print / Save PDF
               </button>
@@ -168,13 +173,13 @@ export default function ReportsPage() {
               {batchData.core && Object.entries(batchData.core).map(([k, v]) => (
                 <div key={k} style={{ display: 'flex', justifyContent: 'space-between', padding: '0.3rem 0', borderBottom: '1px solid #f0f0f0', fontSize: '0.85rem' }}>
                   <span style={{ textTransform: 'capitalize' }}>{k.replace(/([A-Z])/g, ' $1')}</span>
-                  <span style={{ fontWeight: 600 }}>{typeof v === 'number' ? v.toFixed(2) : v}</span>
+                  <span style={{ fontWeight: 600 }}>{typeof v === 'number' ? v.toFixed(2) : v ?? 'N/A'}</span>
                 </div>
               ))}
               {batchData.financial && Object.entries(batchData.financial).map(([k, v]) => (
                 <div key={k} style={{ display: 'flex', justifyContent: 'space-between', padding: '0.3rem 0', borderBottom: '1px solid #f0f0f0', fontSize: '0.85rem' }}>
                   <span style={{ textTransform: 'capitalize' }}>{k.replace(/([A-Z])/g, ' $1')}</span>
-                  <span style={{ fontWeight: 600 }}>{v !== null ? (typeof v === 'number' ? v.toFixed(2) : v) : 'N/A'}</span>
+                  <span style={{ fontWeight: 600 }}>{v != null ? (typeof v === 'number' ? v.toFixed(2) : v) : 'N/A'}</span>
                 </div>
               ))}
               <button onClick={() => window.print()} aria-label="Print report" style={{ marginTop: '0.75rem', width: '100%', minHeight: 44, borderRadius: 8, border: '1px solid #ccc', background: '#fff', cursor: 'pointer', fontSize: '0.95rem' }}>

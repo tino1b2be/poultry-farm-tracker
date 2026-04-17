@@ -102,7 +102,7 @@ export default function JoinFarmPage() {
       const res = await fetch(`${API}/farms/join`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ inviteCode: code.trim().toUpperCase() }),
+        body: JSON.stringify({ code: code.trim().toUpperCase() }),
       });
 
       if (!res.ok) {

@@ -31,6 +31,11 @@ export const handler = async (event: APIGatewayProxyEventV2): Promise<APIGateway
 
     const { farmId } = profile;
 
+    // Farm-wide dashboard route (must be checked before batch dashboard)
+    if (path === '/farms/dashboard' && method === 'GET') {
+      return handleGetFarmDashboard(farmId, event.queryStringParameters);
+    }
+
     const batchMatch = path.match(/^\/batches\/([^/]+)\/dashboard$/);
     if (!batchMatch || method !== 'GET') {
       return badRequest('NOT_FOUND', `Unsupported route: ${method} ${path}`);
@@ -43,6 +48,268 @@ export const handler = async (event: APIGatewayProxyEventV2): Promise<APIGateway
     return serverError('Internal server error');
   }
 };
+
+async function handleGetFarmDashboard(
+  farmId: string,
+  queryParams: Record<string, string | undefined> | undefined,
+): Promise<APIGatewayProxyResultV2> {
+  const startDate = queryParams?.startDate ?? null;
+  const endDate = queryParams?.endDate ?? null;
+
+  // Validate date range
+  if (startDate && endDate && startDate > endDate) {
+    return badRequest('INVALID_DATE_RANGE', 'startDate must not be after endDate');
+  }
+
+  // Query all batches for the farm, then filter to active
+  const allBatches = await query(farmPK(farmId), 'BATCH#');
+  const activeBatches = allBatches.filter((b) => b.status === 'active');
+
+  // Zero-value response helper
+  const zeroResponse = () =>
+    success({
+      activeBatchCount: 0,
+      core: {
+        totalLiveBirds: 0,
+        totalMortality: 0,
+        totalFeedKg: 0,
+        totalWaterL: 0,
+        totalBirdsSold: 0,
+        totalRemainingStock: 0,
+        totalSalesRevenue: 0,
+        totalFeedCost: 0,
+        totalOtherExpenses: 0,
+        totalCosts: 0,
+        totalProfitOrLoss: 0,
+        totalHomeUseMarketValue: 0,
+      },
+      financial: {
+        totalInvestment: 0,
+        overallROI: null,
+        overallCostPerBird: 0,
+      },
+      profitAllocation: {
+        reinvestment: 0,
+        emergencyReserve: 0,
+        parentsSalary: 0,
+      },
+      trends: {
+        dailyFeed: [],
+        revenueVsExpenses: [],
+        cumulativeProfitLoss: [],
+      },
+    });
+
+  if (activeBatches.length === 0) {
+    return zeroResponse();
+  }
+
+  // Date range filter helper
+  const inRange = (date: string): boolean => {
+    if (startDate && date < startDate) return false;
+    if (endDate && date > endDate) return false;
+    return true;
+  };
+
+  // For each active batch, query all record types in parallel
+  const batchDataPromises = activeBatches.map(async (batch) => {
+    const bId = batch.batchId as string;
+    const pk = batchPK(farmId, bId);
+
+    const [dailyEntries, feedPurchases, birdSales, eggSales, expenses, homeUseRecords] =
+      await Promise.all([
+        query(pk, 'DAILY#'),
+        query(pk, 'FEED#'),
+        query(pk, 'BIRDSALE#'),
+        query(pk, 'EGGSALE#'),
+        query(pk, 'EXPENSE#'),
+        query(pk, 'HOMEUSE#'),
+      ]);
+
+    // Apply date range filter if provided
+    const filteredDaily = dailyEntries.filter((e) => inRange(e.date as string));
+    const filteredFeed = feedPurchases.filter((e) => inRange(e.date as string));
+    const filteredBirdSales = birdSales.filter((e) => inRange(e.date as string));
+    const filteredEggSales = eggSales.filter((e) => inRange(e.date as string));
+    const filteredExpenses = expenses.filter((e) => inRange(e.date as string));
+    const filteredHomeUse = homeUseRecords.filter((e) => inRange(e.date as string));
+
+    const birdsStocked = (batch.birdsStocked as number) ?? 0;
+    const initialInvestment = (batch.initialInvestment as number) ?? 0;
+    const chickCost = (batch.chickCost as number) ?? 0;
+
+    // Core metrics for this batch
+    const totalMortality = filteredDaily.reduce((s, e) => s + ((e.mortalityCount as number) ?? 0), 0);
+    const liveBirdCount = calculateLiveBirdCount(birdsStocked, totalMortality);
+    const totalFeedKg = filteredDaily.reduce((s, e) => s + ((e.feedKg as number) ?? 0), 0);
+    const totalWaterL = filteredDaily.reduce((s, e) => s + ((e.waterL as number) ?? 0), 0);
+    const totalBirdsSold = filteredBirdSales.reduce((s, e) => s + ((e.quantitySold as number) ?? 0), 0);
+    const totalHomeUseBirds = filteredHomeUse
+      .filter((r) => r.type === 'bird')
+      .reduce((s, r) => s + ((r.quantity as number) ?? 0), 0);
+    const remainingStock = calculateRemainingStock(liveBirdCount, totalBirdsSold, totalHomeUseBirds);
+
+    const totalBirdSalesRevenue = filteredBirdSales.reduce((s, e) => s + ((e.totalRevenue as number) ?? 0), 0);
+    const totalEggSalesRevenue = filteredEggSales.reduce((s, e) => s + ((e.totalRevenue as number) ?? 0), 0);
+    const totalSalesRevenue = totalBirdSalesRevenue + totalEggSalesRevenue;
+
+    const totalFeedCost = filteredFeed.reduce((s, e) => s + ((e.totalCost as number) ?? 0), 0);
+    const totalOtherExpenses = filteredExpenses.reduce((s, e) => s + ((e.amount as number) ?? 0), 0);
+    const totalCosts = totalFeedCost + totalOtherExpenses;
+    const profitOrLoss = totalSalesRevenue - totalCosts;
+
+    const homeUseMarketValue = filteredHomeUse.reduce((s, r) => s + ((r.marketValue as number) ?? 0), 0);
+
+    return {
+      birdsStocked,
+      initialInvestment,
+      chickCost,
+      liveBirdCount,
+      totalMortality,
+      totalFeedKg,
+      totalWaterL,
+      totalBirdsSold,
+      remainingStock,
+      totalSalesRevenue,
+      totalFeedCost,
+      totalOtherExpenses,
+      totalCosts,
+      profitOrLoss,
+      homeUseMarketValue,
+      // Raw filtered records for trend computation
+      filteredDaily,
+      filteredFeed,
+      filteredBirdSales,
+      filteredEggSales,
+      filteredExpenses,
+    };
+  });
+
+  const batchResults = await Promise.all(batchDataPromises);
+
+  // Aggregate core metrics across all batches
+  let aggLiveBirds = 0;
+  let aggMortality = 0;
+  let aggFeedKg = 0;
+  let aggWaterL = 0;
+  let aggBirdsSold = 0;
+  let aggRemainingStock = 0;
+  let aggSalesRevenue = 0;
+  let aggFeedCost = 0;
+  let aggOtherExpenses = 0;
+  let aggCosts = 0;
+  let aggProfitOrLoss = 0;
+  let aggHomeUseMarketValue = 0;
+  let aggInvestment = 0;
+  let aggBirdsStocked = 0;
+
+  for (const b of batchResults) {
+    aggLiveBirds += b.liveBirdCount;
+    aggMortality += b.totalMortality;
+    aggFeedKg += b.totalFeedKg;
+    aggWaterL += b.totalWaterL;
+    aggBirdsSold += b.totalBirdsSold;
+    aggRemainingStock += b.remainingStock;
+    aggSalesRevenue += b.totalSalesRevenue;
+    aggFeedCost += b.totalFeedCost;
+    aggOtherExpenses += b.totalOtherExpenses;
+    aggCosts += b.totalCosts;
+    aggProfitOrLoss += b.profitOrLoss;
+    aggHomeUseMarketValue += b.homeUseMarketValue;
+    aggInvestment += b.initialInvestment + b.chickCost + b.totalFeedCost + b.totalOtherExpenses;
+    aggBirdsStocked += b.birdsStocked;
+  }
+
+  const core = {
+    totalLiveBirds: aggLiveBirds,
+    totalMortality: aggMortality,
+    totalFeedKg: round2(aggFeedKg),
+    totalWaterL: round2(aggWaterL),
+    totalBirdsSold: aggBirdsSold,
+    totalRemainingStock: aggRemainingStock,
+    totalSalesRevenue: round2(aggSalesRevenue),
+    totalFeedCost: round2(aggFeedCost),
+    totalOtherExpenses: round2(aggOtherExpenses),
+    totalCosts: round2(aggCosts),
+    totalProfitOrLoss: round2(aggProfitOrLoss),
+    totalHomeUseMarketValue: round2(aggHomeUseMarketValue),
+  };
+
+  // Financial metrics
+  const overallROI = aggInvestment === 0 ? null : round2((aggProfitOrLoss / aggInvestment) * 100);
+  const overallCostPerBird = aggBirdsStocked === 0 ? 0 : round2(aggCosts / aggBirdsStocked);
+
+  const financial = {
+    totalInvestment: round2(aggInvestment),
+    overallROI,
+    overallCostPerBird,
+  };
+
+  // Merge trend data by date across all batches
+  const feedByDate = new Map<string, number>();
+  const revenueByDate = new Map<string, number>();
+  const expenseByDate = new Map<string, number>();
+
+  for (const b of batchResults) {
+    for (const e of b.filteredDaily) {
+      const d = e.date as string;
+      feedByDate.set(d, (feedByDate.get(d) ?? 0) + ((e.feedKg as number) ?? 0));
+    }
+    for (const s of b.filteredBirdSales) {
+      const d = s.date as string;
+      revenueByDate.set(d, (revenueByDate.get(d) ?? 0) + ((s.totalRevenue as number) ?? 0));
+    }
+    for (const s of b.filteredEggSales) {
+      const d = s.date as string;
+      revenueByDate.set(d, (revenueByDate.get(d) ?? 0) + ((s.totalRevenue as number) ?? 0));
+    }
+    for (const f of b.filteredFeed) {
+      const d = f.date as string;
+      expenseByDate.set(d, (expenseByDate.get(d) ?? 0) + ((f.totalCost as number) ?? 0));
+    }
+    for (const e of b.filteredExpenses) {
+      const d = e.date as string;
+      expenseByDate.set(d, (expenseByDate.get(d) ?? 0) + ((e.amount as number) ?? 0));
+    }
+  }
+
+  const dailyFeed = [...feedByDate.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([date, feedKg]) => ({ date, feedKg: round2(feedKg) }));
+
+  const allRevExpDates = new Set([...revenueByDate.keys(), ...expenseByDate.keys()]);
+  const revenueVsExpenses = [...allRevExpDates]
+    .sort()
+    .map((date) => ({
+      date,
+      revenue: round2(revenueByDate.get(date) ?? 0),
+      expenses: round2(expenseByDate.get(date) ?? 0),
+    }));
+
+  let cumulative = 0;
+  const cumulativeProfitLoss = revenueVsExpenses.map((entry) => {
+    cumulative += entry.revenue - entry.expenses;
+    return { date: entry.date, value: round2(cumulative) };
+  });
+
+  const trends = { dailyFeed, revenueVsExpenses, cumulativeProfitLoss };
+
+  // Profit allocation
+  const alloc = calculateProfitAllocation(Math.max(0, aggProfitOrLoss));
+  const profitAllocation = {
+    reinvestment: round2(alloc.reinvestment),
+    emergencyReserve: round2(alloc.emergencyReserve),
+    parentsSalary: round2(alloc.parentsSalary),
+  };
+
+  return success({
+    activeBatchCount: activeBatches.length,
+    core,
+    financial,
+    profitAllocation,
+    trends,
+  });
+}
 
 async function handleGetDashboard(
   farmId: string,

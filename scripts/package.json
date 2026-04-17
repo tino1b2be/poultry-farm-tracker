@@ -1,0 +1,14 @@
+{
+  "name": "poultry-farm-seed-scripts",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Seed data scripts for Poultry Farm Tracker",
+  "scripts": {
+    "seed": "tsx seed-data.ts"
+  },
+  "dependencies": {
+    "amazon-cognito-identity-js": "^6.3.12",
+    "tsx": "^4.19.0",
+    "typescript": "^5.5.0"
+  }
+}
