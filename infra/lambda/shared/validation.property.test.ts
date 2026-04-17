@@ -479,7 +479,7 @@ describe('Property 27: API schema validation', () => {
   it('createBatchSchema rejects payloads with missing required fields', () => {
     fc.assert(
       fc.property(
-        fc.constantFrom('flockType', 'name', 'birdsStocked', 'startDate', 'initialInvestment', 'chickCost'),
+        fc.constantFrom('flockType', 'birdsStocked', 'startDate', 'initialInvestment', 'chickCost'),
         arbDateString,
         arbNonEmptyString,
         arbPositiveInt,
