@@ -4,11 +4,17 @@
   "private": true,
   "description": "Seed data scripts for Poultry Farm Tracker",
   "scripts": {
-    "seed": "tsx seed-data.ts"
+    "seed": "tsx seed-data.ts",
+    "seed:iam": "tsx seed-data-iam.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.600.0",
+    "@aws-sdk/lib-dynamodb": "^3.600.0",
     "amazon-cognito-identity-js": "^6.3.12",
     "tsx": "^4.19.0",
     "typescript": "^5.5.0"
+  },
+  "devDependencies": {
+    "@types/node": "^25.6.0"
   }
 }
