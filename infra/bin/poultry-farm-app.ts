@@ -72,6 +72,7 @@ const apiStack = new ApiStack(app, `${config.stackPrefix}ApiStack`, {
   certificate: dnsStack.apiCertificate,
   hostedZone: dnsStack.hostedZone,
   apiDomain: config.apiDomain,
+  frontendDomain: config.frontendDomain,
   envName,
 });
 apiStack.addDependency(dnsStack);

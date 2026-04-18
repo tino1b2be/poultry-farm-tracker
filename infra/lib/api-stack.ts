@@ -20,6 +20,7 @@ export interface ApiStackProps extends cdk.StackProps {
   certificate: acm.ICertificate;
   hostedZone: route53.IHostedZone;
   apiDomain: string;
+  frontendDomain: string;
   envName: string;
 }
 
@@ -27,7 +28,7 @@ export class ApiStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: ApiStackProps) {
     super(scope, id, props);
 
-    const { table, tableName, userPoolId, userPoolClientId, apiDomain, envName, certificate, hostedZone } = props;
+    const { table, tableName, userPoolId, userPoolClientId, apiDomain, frontendDomain, envName, certificate, hostedZone } = props;
 
     // --- HTTP API ---
     const httpApi = new apigwv2.HttpApi(this, 'HttpApi', {
@@ -51,6 +52,7 @@ export class ApiStack extends cdk.Stack {
       ENV_NAME: envName,
       USER_POOL_ID: userPoolId,
       USER_POOL_CLIENT_ID: userPoolClientId,
+      FRONTEND_DOMAIN: frontendDomain,
     };
 
     // --- Helper to create a NodejsFunction ---
