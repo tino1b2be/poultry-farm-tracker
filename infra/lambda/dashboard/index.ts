@@ -1,6 +1,6 @@
 import { APIGatewayProxyEventV2, APIGatewayProxyResultV2 } from 'aws-lambda';
 import { extractClaims, getUserProfile } from '../shared/auth';
-import { batchPK, farmPK, SK, query, getItem } from '../shared/db';
+import { batchPK, housePK, farmPK, SK, query, getItem } from '../shared/db';
 import {
   calculateBirdAge,
   calculateLiveBirdCount,
@@ -9,6 +9,7 @@ import {
   calculateProfitAllocation,
   calculateFCR,
   calculateEggProductionRate,
+  calculateWeightedAverageFlockAge,
 } from '../shared/calculations';
 import { success, badRequest, unauthorized, forbidden, notFound, serverError } from '../shared/response';
 
@@ -34,6 +35,11 @@ export const handler = async (event: APIGatewayProxyEventV2): Promise<APIGateway
     // Farm-wide dashboard route (must be checked before batch dashboard)
     if (path === '/farms/dashboard' && method === 'GET') {
       return handleGetFarmDashboard(farmId, event.queryStringParameters);
+    }
+
+    const houseMatch = path.match(/^\/houses\/([^/]+)\/dashboard$/);
+    if (method === 'GET' && houseMatch) {
+      return handleGetHouseDashboard(farmId, houseMatch[1]);
     }
 
     const batchMatch = path.match(/^\/batches\/([^/]+)\/dashboard$/);
@@ -630,4 +636,165 @@ function getLast7DayEntries(
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
+}
+
+
+// ═══════════════════════════════════════════════════════════════════
+// House (Layer) Dashboard
+// ═══════════════════════════════════════════════════════════════════
+
+async function handleGetHouseDashboard(
+  farmId: string,
+  houseId: string,
+): Promise<APIGatewayProxyResultV2> {
+  const house = await getItem(farmPK(farmId), SK.house(houseId));
+  if (!house) {
+    return notFound('HOUSE_NOT_FOUND', `House ${houseId} not found`);
+  }
+
+  const pk = housePK(farmId, houseId);
+  const [
+    additions,
+    dailyEntries,
+    eggSales,
+    birdSales,
+    feedPurchases,
+    expenses,
+    homeUse,
+  ] = await Promise.all([
+    query(pk, 'BIRDADD#'),
+    query(pk, 'DAILY#'),
+    query(pk, 'EGGSALE#'),
+    query(pk, 'BIRDSALE#'),
+    query(pk, 'FEED#'),
+    query(pk, 'EXPENSE#'),
+    query(pk, 'HOMEUSE#'),
+  ]);
+
+  // ── Core metrics ──────────────────────────────────────────────────
+  const totalAdditions = additions.reduce((s, a) => s + ((a.quantity as number) ?? 0), 0);
+  const totalMortality = dailyEntries.reduce(
+    (s, d) => s + ((d.mortalityCount as number) ?? 0),
+    0,
+  );
+  const totalBirdsSold = birdSales.reduce(
+    (s, r) => s + ((r.quantitySold as number) ?? 0),
+    0,
+  );
+  const totalHomeUseBirds = homeUse
+    .filter((r) => r.type === 'bird')
+    .reduce((s, r) => s + ((r.quantity as number) ?? 0), 0);
+
+  const liveBirdCount = totalAdditions - totalMortality - totalBirdsSold - totalHomeUseBirds;
+  const mortalityRate = totalAdditions === 0
+    ? null
+    : (totalMortality / totalAdditions) * 100;
+
+  // Weighted average flock age
+  const avgAgeInput = additions.map((a) => ({
+    date: a.date as string,
+    quantity: (a.quantity as number) ?? 0,
+    ageAtPlacementWeeks: (a.ageAtPlacementWeeks as number) ?? 0,
+  }));
+  const weightedAverageFlockAgeWeeks = calculateWeightedAverageFlockAge(avgAgeInput);
+
+  // Time-bucketed totals for eggs and feed
+  const today = new Date().toISOString().slice(0, 10);
+  const startOfToday = today;
+  const startOfWeek = new Date(Date.now() - 7 * 86400_000).toISOString().slice(0, 10);
+  const startOfMonth = new Date(Date.now() - 30 * 86400_000).toISOString().slice(0, 10);
+
+  const eggsIn = (since: string) =>
+    dailyEntries
+      .filter((d) => (d.date as string) >= since)
+      .reduce((s, d) => s + ((d.eggsCollected as number) ?? 0), 0);
+
+  const feedIn = (since: string) =>
+    dailyEntries
+      .filter((d) => (d.date as string) >= since)
+      .reduce((s, d) => s + ((d.feedKg as number) ?? 0), 0);
+
+  const totalEggsCollected = {
+    today: eggsIn(startOfToday),
+    week: eggsIn(startOfWeek),
+    month: eggsIn(startOfMonth),
+    allTime: dailyEntries.reduce((s, d) => s + ((d.eggsCollected as number) ?? 0), 0),
+  };
+
+  const totalFeedKg = {
+    today: feedIn(startOfToday),
+    week: feedIn(startOfWeek),
+    month: feedIn(startOfMonth),
+    allTime: dailyEntries.reduce((s, d) => s + ((d.feedKg as number) ?? 0), 0),
+  };
+
+  // ── Revenue, costs, profit ───────────────────────────────────────
+  const totalEggRevenue = eggSales.reduce(
+    (s, r) => s + ((r.totalRevenue as number) ?? 0),
+    0,
+  );
+  const totalBirdRevenue = birdSales.reduce(
+    (s, r) => s + ((r.totalRevenue as number) ?? 0),
+    0,
+  );
+  const totalRevenue = totalEggRevenue + totalBirdRevenue;
+
+  const totalBirdPurchaseCost = additions.reduce(
+    (s, a) => s + ((a.totalCost as number) ?? 0),
+    0,
+  );
+  const totalFeedCost = feedPurchases.reduce(
+    (s, f) => s + ((f.totalCost as number) ?? 0),
+    0,
+  );
+  const totalOtherExpenses = expenses.reduce(
+    (s, e) => s + ((e.amount as number) ?? 0),
+    0,
+  );
+  const totalCosts = totalBirdPurchaseCost + totalFeedCost + totalOtherExpenses;
+  const netProfitOrLoss = totalRevenue - totalCosts;
+
+  // ── Egg production trend (for chart) ─────────────────────────────
+  const sortedDaily = [...dailyEntries].sort((a, b) =>
+    (a.date as string).localeCompare(b.date as string),
+  );
+  const eggProductionTrend = sortedDaily.map((d) => ({
+    date: d.date as string,
+    eggs: (d.eggsCollected as number) ?? 0,
+  }));
+
+  return success({
+    houseId,
+    farmId,
+    name: house.name,
+    isDefault: house.isDefault ?? false,
+    core: {
+      liveBirdCount,
+      weightedAverageFlockAgeWeeks: weightedAverageFlockAgeWeeks !== null
+        ? round2(weightedAverageFlockAgeWeeks)
+        : null,
+      totalMortality,
+      mortalityRate: mortalityRate !== null ? round2(mortalityRate) : null,
+      totalEggsCollected,
+      totalFeedKg: {
+        today: round2(totalFeedKg.today),
+        week: round2(totalFeedKg.week),
+        month: round2(totalFeedKg.month),
+        allTime: round2(totalFeedKg.allTime),
+      },
+    },
+    financial: {
+      totalEggRevenue: round2(totalEggRevenue),
+      totalBirdRevenue: round2(totalBirdRevenue),
+      totalRevenue: round2(totalRevenue),
+      totalBirdPurchaseCost: round2(totalBirdPurchaseCost),
+      totalFeedCost: round2(totalFeedCost),
+      totalOtherExpenses: round2(totalOtherExpenses),
+      totalCosts: round2(totalCosts),
+      netProfitOrLoss: round2(netProfitOrLoss),
+    },
+    trends: {
+      eggProduction: eggProductionTrend,
+    },
+  });
 }
