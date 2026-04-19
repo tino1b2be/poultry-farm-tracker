@@ -80,7 +80,6 @@ export class ApiStack extends cdk.Stack {
     const dailyEntryFn = createLambda('DailyEntryFn', 'daily-entry');
     const feedPurchaseFn = createLambda('FeedPurchaseFn', 'feed-purchase');
     const birdSalesFn = createLambda('BirdSalesFn', 'bird-sales');
-    const eggSalesFn = createLambda('EggSalesFn', 'egg-sales');
     const expensesFn = createLambda('ExpensesFn', 'expenses');
     const vaccinationFn = createLambda('VaccinationFn', 'vaccination');
     const mortalityFn = createLambda('MortalityFn', 'mortality');
@@ -108,7 +107,6 @@ export class ApiStack extends cdk.Stack {
     const dailyEntryIntegration = new apigwv2Integrations.HttpLambdaIntegration('DailyEntryInt', dailyEntryFn);
     const feedPurchaseIntegration = new apigwv2Integrations.HttpLambdaIntegration('FeedPurchaseInt', feedPurchaseFn);
     const birdSalesIntegration = new apigwv2Integrations.HttpLambdaIntegration('BirdSalesInt', birdSalesFn);
-    const eggSalesIntegration = new apigwv2Integrations.HttpLambdaIntegration('EggSalesInt', eggSalesFn);
     const expensesIntegration = new apigwv2Integrations.HttpLambdaIntegration('ExpensesInt', expensesFn);
     const vaccinationIntegration = new apigwv2Integrations.HttpLambdaIntegration('VaccinationInt', vaccinationFn);
     const mortalityIntegration = new apigwv2Integrations.HttpLambdaIntegration('MortalityInt', mortalityFn);
@@ -153,10 +151,6 @@ export class ApiStack extends cdk.Stack {
     // birdSales: POST /batches/{id}/bird-sales, GET /batches/{id}/bird-sales
     httpApi.addRoutes({ path: '/batches/{id}/bird-sales', methods: [apigwv2.HttpMethod.POST], integration: birdSalesIntegration, authorizer });
     httpApi.addRoutes({ path: '/batches/{id}/bird-sales', methods: [apigwv2.HttpMethod.GET], integration: birdSalesIntegration, authorizer });
-
-    // eggSales: POST /batches/{id}/egg-sales, GET /batches/{id}/egg-sales
-    httpApi.addRoutes({ path: '/batches/{id}/egg-sales', methods: [apigwv2.HttpMethod.POST], integration: eggSalesIntegration, authorizer });
-    httpApi.addRoutes({ path: '/batches/{id}/egg-sales', methods: [apigwv2.HttpMethod.GET], integration: eggSalesIntegration, authorizer });
 
     // expenses: POST /batches/{id}/expenses, GET /batches/{id}/expenses
     httpApi.addRoutes({ path: '/batches/{id}/expenses', methods: [apigwv2.HttpMethod.POST], integration: expensesIntegration, authorizer });

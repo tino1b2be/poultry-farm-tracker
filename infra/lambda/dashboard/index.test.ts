@@ -176,8 +176,8 @@ describe('dashboard handler', () => {
       expect(body.broilerKpis.costBreakdown.medication).toBe(30);
       expect(body.broilerKpis.costBreakdown.other).toBe(20);
 
-      // Layer KPIs should be null for broiler
-      expect(body.layerKpis).toBeNull();
+      // layerKpis field was removed when layers moved to Houses
+      expect(body.layerKpis).toBeUndefined();
 
       // Profit allocation (profit = 100)
       expect(body.profitAllocation.reinvestment).toBe(50);
@@ -186,48 +186,15 @@ describe('dashboard handler', () => {
     });
   });
 
-  describe('GET /batches/{batchId}/dashboard — layer with data', () => {
-    it('computes layer KPIs correctly', async () => {
+  describe('GET /batches/{batchId}/dashboard — layer batch rejection', () => {
+    it('returns 400 for legacy layer batches (layers are now Houses)', async () => {
       vi.mocked(getItem).mockResolvedValue(layerBatch);
-      setupQueryMock({
-        'DAILY#': [
-          { date: '2024-01-10', feedKg: 4, waterL: 8, mortalityCount: 0, eggsCollected: 80 },
-          { date: '2024-01-11', feedKg: 4, waterL: 8, mortalityCount: 0, eggsCollected: 90 },
-        ],
-        'FEED#': [{ date: '2024-01-05', totalCost: 40 }],
-        'BIRDSALE#': [],
-        'EGGSALE#': [
-          { date: '2024-01-12', cratesSold: 5, pricePerCrate: 10, totalRevenue: 50 },
-        ],
-        'EXPENSE#': [],
-        'MORT#': [],
-        'HOMEUSE#': [],
-        'VAC#': [],
-      });
 
       const event = makeEvent({ method: 'GET', path: '/batches/b1/dashboard' });
       const result = (await handler(event)) as APIGatewayProxyStructuredResultV2;
-      expect(result.statusCode).toBe(200);
-
+      expect(result.statusCode).toBe(400);
       const body = JSON.parse(result.body as string);
-
-      expect(body.flockType).toBe('layer');
-      expect(body.broilerKpis).toBeNull();
-      expect(body.layerKpis).not.toBeNull();
-
-      // totalEggs = 80 + 90 = 170, liveBirdCount = 100, daysWithEntries = 2
-      // eggProductionRate = (170 / (100 * 2)) * 100 = 85
-      expect(body.layerKpis.eggProductionRate).toBe(85);
-      // eggsPerBirdPerDay = 170 / (100 * 2) = 0.85
-      expect(body.layerKpis.eggsPerBirdPerDay).toBe(0.85);
-      // eggRevenueFeedCostRatio = 50 / 40 = 1.25
-      expect(body.layerKpis.eggRevenueFeedCostRatio).toBe(1.25);
-      // cratesPerDayAvg = (170 / 30) / 2 ≈ 2.83
-      expect(body.layerKpis.cratesPerDayAvg).toBeCloseTo(2.83, 2);
-
-      // Egg production trend
-      expect(body.trends.eggProduction).toHaveLength(2);
-      expect(body.trends.eggProduction[0].eggs).toBe(80);
+      expect(body.error).toBe('VALIDATION_ERROR');
     });
   });
 
@@ -414,13 +381,10 @@ describe('dashboard handler', () => {
       expect(mortalityAlert.message).toContain('5%');
     });
 
-    it('generates low_egg_production alert for layers below 80%', async () => {
+    it('layer batch dashboard returns 400 (legacy layers rejected)', async () => {
       vi.mocked(getItem).mockResolvedValue(layerBatch);
       setupQueryMock({
-        'DAILY#': [
-          // 100 birds, 1 day, 50 eggs → rate = 50%
-          { date: '2024-01-10', feedKg: 4, waterL: 8, mortalityCount: 0, eggsCollected: 50 },
-        ],
+        'DAILY#': [],
         'FEED#': [],
         'BIRDSALE#': [],
         'EGGSALE#': [],
@@ -432,11 +396,7 @@ describe('dashboard handler', () => {
 
       const event = makeEvent({ method: 'GET', path: '/batches/b1/dashboard' });
       const result = (await handler(event)) as APIGatewayProxyStructuredResultV2;
-      const body = JSON.parse(result.body as string);
-
-      const eggAlert = body.alerts.find((a: any) => a.type === 'low_egg_production');
-      expect(eggAlert).toBeDefined();
-      expect(eggAlert.message).toContain('80%');
+      expect(result.statusCode).toBe(400);
     });
 
     it('generates vaccination_due alert when vaccination is within 3 days', async () => {
@@ -492,7 +452,7 @@ describe('dashboard handler', () => {
       expect(batchAlert.message).toContain('56-day cycle end');
     });
 
-    it('does not generate batch_ending_soon for layers', async () => {
+    it('layer batch returns 400 instead of batch_ending_soon alert', async () => {
       const today = new Date();
       const startMs = today.getTime() - 50 * 86400000;
       const startDate = new Date(startMs).toISOString().slice(0, 10);
@@ -511,10 +471,7 @@ describe('dashboard handler', () => {
 
       const event = makeEvent({ method: 'GET', path: '/batches/b1/dashboard' });
       const result = (await handler(event)) as APIGatewayProxyStructuredResultV2;
-      const body = JSON.parse(result.body as string);
-
-      const batchAlert = body.alerts.find((a: any) => a.type === 'batch_ending_soon');
-      expect(batchAlert).toBeUndefined();
+      expect(result.statusCode).toBe(400);
     });
   });
 

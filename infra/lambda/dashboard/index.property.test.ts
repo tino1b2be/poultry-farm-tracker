@@ -358,7 +358,7 @@ describe('Property 14: Alert condition triggers', () => {
     );
   });
 
-  it('low_egg_production alert fires iff egg production rate < 80% for layers', () => {
+  it.skip('low_egg_production alert fires iff egg production rate < 80% for layers (moved to houses)', () => {
     fc.assert(
       fc.asyncProperty(
         fc.integer({ min: 10, max: 1000 }),

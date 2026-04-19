@@ -8,7 +8,6 @@ import {
   calculateRemainingStock,
   calculateProfitAllocation,
   calculateFCR,
-  calculateEggProductionRate,
   calculateWeightedAverageFlockAge,
 } from '../shared/calculations';
 import { success, badRequest, unauthorized, forbidden, notFound, serverError } from '../shared/response';
@@ -71,10 +70,15 @@ async function handleGetFarmDashboard(
   const allBatches = await query(farmPK(farmId), 'BATCH#');
   const activeBatches = allBatches.filter((b) => b.status === 'active');
 
+  // Query all houses for the farm, then filter to active
+  const allHouses = await query(farmPK(farmId), 'HOUSE#');
+  const activeHouses = allHouses.filter((h) => h.status === 'active');
+
   // Zero-value response helper
   const zeroResponse = () =>
     success({
       activeBatchCount: 0,
+      activeHouseCount: 0,
       core: {
         totalLiveBirds: 0,
         totalMortality: 0,
@@ -94,6 +98,10 @@ async function handleGetFarmDashboard(
         overallROI: null,
         overallCostPerBird: 0,
       },
+      breakdown: {
+        broilers: { liveBirds: 0, revenue: 0, costs: 0, profitOrLoss: 0 },
+        layers: { liveBirds: 0, revenue: 0, costs: 0, profitOrLoss: 0 },
+      },
       profitAllocation: {
         reinvestment: 0,
         emergencyReserve: 0,
@@ -106,7 +114,7 @@ async function handleGetFarmDashboard(
       },
     });
 
-  if (activeBatches.length === 0) {
+  if (activeBatches.length === 0 && activeHouses.length === 0) {
     return zeroResponse();
   }
 
@@ -193,6 +201,77 @@ async function handleGetFarmDashboard(
 
   const batchResults = await Promise.all(batchDataPromises);
 
+  // ── House data aggregation (layer operations) ───────────────────
+  const houseDataPromises = activeHouses.map(async (house) => {
+    const hId = house.houseId as string;
+    const pk = housePK(farmId, hId);
+    const [additions, dailies, eggSales, birdSales, feedPurchases, expenses, homeUse] =
+      await Promise.all([
+        query(pk, 'BIRDADD#'),
+        query(pk, 'DAILY#'),
+        query(pk, 'EGGSALE#'),
+        query(pk, 'BIRDSALE#'),
+        query(pk, 'FEED#'),
+        query(pk, 'EXPENSE#'),
+        query(pk, 'HOMEUSE#'),
+      ]);
+
+    const filteredAdditions = additions.filter((a) => inRange(a.date as string));
+    const filteredDaily = dailies.filter((d) => inRange(d.date as string));
+    const filteredEggSales = eggSales.filter((s) => inRange(s.date as string));
+    const filteredBirdSales = birdSales.filter((s) => inRange(s.date as string));
+    const filteredFeed = feedPurchases.filter((f) => inRange(f.date as string));
+    const filteredExpenses = expenses.filter((e) => inRange(e.date as string));
+    const filteredHomeUse = homeUse.filter((r) => inRange(r.date as string));
+
+    const totalAdded = filteredAdditions.reduce((s, a) => s + ((a.quantity as number) ?? 0), 0);
+    const totalMortality = filteredDaily.reduce((s, d) => s + ((d.mortalityCount as number) ?? 0), 0);
+    const totalBirdsSold = filteredBirdSales.reduce((s, r) => s + ((r.quantitySold as number) ?? 0), 0);
+    const totalHomeUseBirds = filteredHomeUse
+      .filter((r) => r.type === 'bird')
+      .reduce((s, r) => s + ((r.quantity as number) ?? 0), 0);
+    const liveBirdCount = totalAdded - totalMortality - totalBirdsSold - totalHomeUseBirds;
+
+    const totalFeedKg = filteredDaily.reduce((s, d) => s + ((d.feedKg as number) ?? 0), 0);
+    const totalWaterL = filteredDaily.reduce((s, d) => s + ((d.waterL as number) ?? 0), 0);
+
+    const totalEggSalesRevenue = filteredEggSales.reduce((s, r) => s + ((r.totalRevenue as number) ?? 0), 0);
+    const totalBirdSalesRevenue = filteredBirdSales.reduce((s, r) => s + ((r.totalRevenue as number) ?? 0), 0);
+    const totalSalesRevenue = totalEggSalesRevenue + totalBirdSalesRevenue;
+
+    const totalBirdPurchaseCost = filteredAdditions.reduce((s, a) => s + ((a.totalCost as number) ?? 0), 0);
+    const totalFeedCost = filteredFeed.reduce((s, f) => s + ((f.totalCost as number) ?? 0), 0);
+    const totalOtherExpenses = filteredExpenses.reduce((s, e) => s + ((e.amount as number) ?? 0), 0);
+    const totalCosts = totalBirdPurchaseCost + totalFeedCost + totalOtherExpenses;
+    const profitOrLoss = totalSalesRevenue - totalCosts;
+
+    const homeUseMarketValue = filteredHomeUse.reduce((s, r) => s + ((r.marketValue as number) ?? 0), 0);
+
+    return {
+      liveBirdCount,
+      totalMortality,
+      totalFeedKg,
+      totalWaterL,
+      totalBirdsSold,
+      remainingStock: liveBirdCount, // no separate remaining notion for houses
+      totalSalesRevenue,
+      totalFeedCost,
+      totalOtherExpenses: totalOtherExpenses,
+      totalCosts,
+      profitOrLoss,
+      homeUseMarketValue,
+      totalBirdPurchaseCost,
+      totalAdded,
+      filteredDaily,
+      filteredFeed,
+      filteredEggSales,
+      filteredBirdSales,
+      filteredExpenses,
+    };
+  });
+
+  const houseResults = await Promise.all(houseDataPromises);
+
   // Aggregate core metrics across all batches
   let aggLiveBirds = 0;
   let aggMortality = 0;
@@ -209,6 +288,10 @@ async function handleGetFarmDashboard(
   let aggInvestment = 0;
   let aggBirdsStocked = 0;
 
+  // Per-type breakdown (broilers vs layers)
+  let broilerLive = 0, broilerRevenue = 0, broilerCosts = 0, broilerPnl = 0;
+  let layerLive = 0, layerRevenue = 0, layerCosts = 0, layerPnl = 0;
+
   for (const b of batchResults) {
     aggLiveBirds += b.liveBirdCount;
     aggMortality += b.totalMortality;
@@ -224,6 +307,34 @@ async function handleGetFarmDashboard(
     aggHomeUseMarketValue += b.homeUseMarketValue;
     aggInvestment += b.initialInvestment + b.chickCost + b.totalFeedCost + b.totalOtherExpenses;
     aggBirdsStocked += b.birdsStocked;
+
+    broilerLive += b.liveBirdCount;
+    broilerRevenue += b.totalSalesRevenue;
+    broilerCosts += b.totalCosts;
+    broilerPnl += b.profitOrLoss;
+  }
+
+  for (const h of houseResults) {
+    aggLiveBirds += h.liveBirdCount;
+    aggMortality += h.totalMortality;
+    aggFeedKg += h.totalFeedKg;
+    aggWaterL += h.totalWaterL;
+    aggBirdsSold += h.totalBirdsSold;
+    aggRemainingStock += h.remainingStock;
+    aggSalesRevenue += h.totalSalesRevenue;
+    aggFeedCost += h.totalFeedCost;
+    aggOtherExpenses += h.totalOtherExpenses;
+    aggCosts += h.totalCosts;
+    aggProfitOrLoss += h.profitOrLoss;
+    aggHomeUseMarketValue += h.homeUseMarketValue;
+    // For houses, investment = bird purchase cost + feed + other expenses
+    aggInvestment += h.totalBirdPurchaseCost + h.totalFeedCost + h.totalOtherExpenses;
+    aggBirdsStocked += h.totalAdded;
+
+    layerLive += h.liveBirdCount;
+    layerRevenue += h.totalSalesRevenue;
+    layerCosts += h.totalCosts;
+    layerPnl += h.profitOrLoss;
   }
 
   const core = {
@@ -279,6 +390,29 @@ async function handleGetFarmDashboard(
     }
   }
 
+  for (const h of houseResults) {
+    for (const e of h.filteredDaily) {
+      const d = e.date as string;
+      feedByDate.set(d, (feedByDate.get(d) ?? 0) + ((e.feedKg as number) ?? 0));
+    }
+    for (const s of h.filteredEggSales) {
+      const d = s.date as string;
+      revenueByDate.set(d, (revenueByDate.get(d) ?? 0) + ((s.totalRevenue as number) ?? 0));
+    }
+    for (const s of h.filteredBirdSales) {
+      const d = s.date as string;
+      revenueByDate.set(d, (revenueByDate.get(d) ?? 0) + ((s.totalRevenue as number) ?? 0));
+    }
+    for (const f of h.filteredFeed) {
+      const d = f.date as string;
+      expenseByDate.set(d, (expenseByDate.get(d) ?? 0) + ((f.totalCost as number) ?? 0));
+    }
+    for (const e of h.filteredExpenses) {
+      const d = e.date as string;
+      expenseByDate.set(d, (expenseByDate.get(d) ?? 0) + ((e.amount as number) ?? 0));
+    }
+  }
+
   const dailyFeed = [...feedByDate.entries()]
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([date, feedKg]) => ({ date, feedKg: round2(feedKg) }));
@@ -310,8 +444,23 @@ async function handleGetFarmDashboard(
 
   return success({
     activeBatchCount: activeBatches.length,
+    activeHouseCount: activeHouses.length,
     core,
     financial,
+    breakdown: {
+      broilers: {
+        liveBirds: broilerLive,
+        revenue: round2(broilerRevenue),
+        costs: round2(broilerCosts),
+        profitOrLoss: round2(broilerPnl),
+      },
+      layers: {
+        liveBirds: layerLive,
+        revenue: round2(layerRevenue),
+        costs: round2(layerCosts),
+        profitOrLoss: round2(layerPnl),
+      },
+    },
     profitAllocation,
     trends,
   });
@@ -329,19 +478,27 @@ async function handleGetDashboard(
 
   const pk = batchPK(farmId, batchId);
   const flockType = batch.flockType as string;
+
+  // Layers are Houses now; defensive guard in case old data exists
+  if (flockType === 'layer') {
+    return badRequest(
+      'VALIDATION_ERROR',
+      'Layer batches are no longer supported. View the corresponding house dashboard instead.',
+    );
+  }
+
   const birdsStocked = (batch.birdsStocked as number) ?? 0;
   const startDate = batch.startDate as string;
   const initialInvestment = (batch.initialInvestment as number) ?? 0;
   const chickCost = (batch.chickCost as number) ?? 0;
   const targetMarketWeight = (batch.targetMarketWeight as number) ?? 0;
 
-  // Query all record types in parallel
-  const [dailyEntries, feedPurchases, birdSales, eggSales, expenses, mortalityDetails, homeUseRecords, vaccinations] =
+  // Query all record types in parallel (no egg sales — broilers only)
+  const [dailyEntries, feedPurchases, birdSales, expenses, mortalityDetails, homeUseRecords, vaccinations] =
     await Promise.all([
       query(pk, 'DAILY#'),
       query(pk, 'FEED#'),
       query(pk, 'BIRDSALE#'),
-      query(pk, 'EGGSALE#'),
       query(pk, 'EXPENSE#'),
       query(pk, 'MORT#'),
       query(pk, 'HOMEUSE#'),
@@ -363,8 +520,7 @@ async function handleGetDashboard(
   const remainingStock = calculateRemainingStock(liveBirdCount, totalBirdsSold, totalHomeUseBirds);
 
   const totalBirdSalesRevenue = birdSales.reduce((s, e) => s + ((e.totalRevenue as number) ?? 0), 0);
-  const totalEggSalesRevenue = eggSales.reduce((s, e) => s + ((e.totalRevenue as number) ?? 0), 0);
-  const totalSalesRevenue = totalBirdSalesRevenue + totalEggSalesRevenue;
+  const totalSalesRevenue = totalBirdSalesRevenue;
 
   const totalFeedCost = feedPurchases.reduce((s, e) => s + ((e.totalCost as number) ?? 0), 0);
   const totalOtherExpenses = expenses.reduce((s, e) => s + ((e.amount as number) ?? 0), 0);
@@ -437,30 +593,6 @@ async function handleGetDashboard(
     };
   }
 
-  // ── Layer KPIs ────────────────────────────────────────────────────
-  let layerKpis: Record<string, unknown> | null = null;
-  if (flockType === 'layer') {
-    const totalEggs = dailyEntries.reduce((s, e) => s + ((e.eggsCollected as number) ?? 0), 0);
-    const daysWithEntries = dailyEntries.length;
-    const eggProductionRate = calculateEggProductionRate(totalEggs, liveBirdCount, daysWithEntries);
-    const eggsPerBirdPerDay = liveBirdCount === 0 || daysWithEntries === 0
-      ? null
-      : round2(totalEggs / (liveBirdCount * daysWithEntries));
-    const eggRevenueFeedCostRatio = totalFeedCost === 0
-      ? null
-      : round2(totalEggSalesRevenue / totalFeedCost);
-    const cratesPerDayAvg = daysWithEntries === 0
-      ? null
-      : round2(totalEggs / 30 / daysWithEntries); // 30 eggs per crate
-
-    layerKpis = {
-      eggProductionRate: eggProductionRate !== null ? round2(eggProductionRate) : null,
-      eggsPerBirdPerDay,
-      eggRevenueFeedCostRatio,
-      cratesPerDayAvg,
-    };
-  }
-
   // ── Profit allocation ─────────────────────────────────────────────
   const alloc = calculateProfitAllocation(Math.max(0, profitOrLoss));
   const profitAllocationResult = {
@@ -492,10 +624,6 @@ async function handleGetDashboard(
     const d = s.date as string;
     revenueByDate.set(d, (revenueByDate.get(d) ?? 0) + ((s.totalRevenue as number) ?? 0));
   }
-  for (const s of eggSales) {
-    const d = s.date as string;
-    revenueByDate.set(d, (revenueByDate.get(d) ?? 0) + ((s.totalRevenue as number) ?? 0));
-  }
   for (const f of feedPurchases) {
     const d = f.date as string;
     expenseByDate.set(d, (expenseByDate.get(d) ?? 0) + ((f.totalCost as number) ?? 0));
@@ -521,13 +649,8 @@ async function handleGetDashboard(
     return { date: entry.date, value: round2(cumulative) };
   });
 
-  // Egg production trend (layers)
-  const eggProduction = flockType === 'layer'
-    ? sortedDaily.map((e) => ({
-        date: e.date as string,
-        eggs: (e.eggsCollected as number) ?? 0,
-      }))
-    : [];
+  // Egg production trend — broilers have no eggs
+  const eggProduction: Array<{ date: string; eggs: number }> = [];
 
   const trends = { dailyFeed, mortalityTrend, revenueVsExpenses, cumulativeProfitLoss, eggProduction };
 
@@ -547,7 +670,6 @@ async function handleGetDashboard(
     core,
     financial,
     broilerKpis,
-    layerKpis,
     profitAllocation: profitAllocationResult,
     trends,
     alerts,
@@ -578,18 +700,7 @@ function buildAlerts(
     }
   }
 
-  // 2. Egg production < 80% (layers)
-  if (flockType === 'layer' && sortedDaily.length > 0 && liveBirdCount > 0) {
-    const totalEggs = sortedDaily.reduce((s, e) => s + ((e.eggsCollected as number) ?? 0), 0);
-    const daysWithEntries = sortedDaily.length;
-    const rate = (totalEggs / (liveBirdCount * daysWithEntries)) * 100;
-    if (rate < 80) {
-      alerts.push({
-        type: 'low_egg_production',
-        message: `Egg production rate is ${round2(rate)}%, below the 80% target`,
-      });
-    }
-  }
+  // 2. Egg production alert — moved to house dashboard, no longer in batch
 
   // 3. Vaccination due within 3 days
   if (vaccinations.length > 0) {

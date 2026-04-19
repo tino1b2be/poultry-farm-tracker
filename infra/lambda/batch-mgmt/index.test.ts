@@ -185,7 +185,7 @@ describe('batchMgmt handler', () => {
       expect(result.statusCode).toBe(400);
     });
 
-    it('creates a layer batch with expectedLayingAge', async () => {
+    it('rejects layer batch creation (layers are managed as Houses)', async () => {
       const layerBody = {
         ...validBatchBody,
         flockType: 'layer',
@@ -199,10 +199,10 @@ describe('batchMgmt handler', () => {
       });
 
       const result = (await handler(event)) as APIGatewayProxyStructuredResultV2;
-      expect(result.statusCode).toBe(201);
+      expect(result.statusCode).toBe(400);
       const body = JSON.parse(result.body as string);
-      expect(body.flockType).toBe('layer');
-      expect(body.expectedLayingAge).toBe(120);
+      expect(body.error).toBe('VALIDATION_ERROR');
+      expect(body.message).toMatch(/Houses/);
     });
   });
 

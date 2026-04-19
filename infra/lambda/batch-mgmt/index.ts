@@ -76,6 +76,14 @@ async function handleCreateBatch(
     return badRequest('VALIDATION_ERROR', message);
   }
 
+  // Layers are now modeled as Houses — batches are broiler-only
+  if (parsed.data.flockType === 'layer') {
+    return badRequest(
+      'VALIDATION_ERROR',
+      'Layer flocks are managed as Houses, not Batches. Use POST /houses instead.',
+    );
+  }
+
   const {
     flockType,
     name: providedName,

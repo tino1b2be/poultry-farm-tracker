@@ -88,8 +88,8 @@
 - _Requirements: R6, R7_
 
 ### 10. House Dashboard Support
-- [ ] 10.1 Extend `infra/lambda/dashboard/index.ts` to handle `GET /houses/{houseId}/dashboard`
-- [ ] 10.2 Compute and return:
+- [x] 10.1 Extend `infra/lambda/dashboard/index.ts` to handle `GET /houses/{houseId}/dashboard`
+- [x] 10.2 Compute and return:
   - liveBirdCount (derived)
   - weightedAverageFlockAgeWeeks
   - totalEggsCollected (today, week, month, all-time)
@@ -98,22 +98,22 @@
   - totalCosts (bird purchases + feed + expenses)
   - netProfitOrLoss
   - totalMortality, mortalityRate
-- [ ] 10.3 Unit + integration tests
-- [ ] 10.4 Register route in `infra/lib/api-stack.ts`
+- [x] 10.3 Unit + integration tests
+- [x] 10.4 Register route in `infra/lib/api-stack.ts`
 - _Requirements: R8_
 
 ### 11. Farm Dashboard Aggregation Update
-- [ ] 11.1 Update `handleGetFarmDashboard` in `dashboard` Lambda to aggregate across both batches AND houses
-- [ ] 11.2 Include breakdown-by-entity-type in response (batchCount, houseCount, and per-type totals)
-- [ ] 11.3 Update existing integration tests; add new ones for mixed broiler+layer farms
+- [x] 11.1 Update `handleGetFarmDashboard` in `dashboard` Lambda to aggregate across both batches AND houses
+- [x] 11.2 Include breakdown-by-entity-type in response (batchCount, houseCount, and per-type totals)
+- [x] 11.3 Update existing integration tests; add new ones for mixed broiler+layer farms
 - _Requirements: R9_
 
 ### 12. Broiler Cleanup: Remove Layer Branching
-- [ ] 12.1 Update `infra/lambda/batch-mgmt/index.ts` to reject `flockType: 'layer'` on create with `400 VALIDATION_ERROR`
-- [ ] 12.2 Remove the egg-sales Lambda (`infra/lambda/egg-sales/`) and its routes
-- [ ] 12.3 Remove `eggsCollected` from the batch daily entry schema and Lambda; it's now house-only
-- [ ] 12.4 Remove layer-specific logic from dashboard Lambda's batch path (broiler-only KPIs)
-- [ ] 12.5 Update related tests
+- [x] 12.1 Update `infra/lambda/batch-mgmt/index.ts` to reject `flockType: 'layer'` on create with `400 VALIDATION_ERROR`
+- [x] 12.2 Remove the egg-sales Lambda (`infra/lambda/egg-sales/`) and its routes
+- [x] 12.3 Remove `eggsCollected` from the batch daily entry schema and Lambda; it's now house-only
+- [x] 12.4 Remove layer-specific logic from dashboard Lambda's batch path (broiler-only KPIs)
+- [x] 12.5 Update related tests
 - _Requirements: R10, NFR4_
 
 ### 13. Frontend: House Context and Navigation

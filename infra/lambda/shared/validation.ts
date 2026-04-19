@@ -27,7 +27,6 @@ export const dailyEntrySchema = z.object({
   feedKg: z.number().nonnegative('Feed must be non-negative'),
   waterL: z.number().nonnegative('Water must be non-negative'),
   mortalityCount: z.number().int().nonnegative('Mortality count must be a non-negative integer'),
-  eggsCollected: z.number().int().nonnegative().nullable().optional(),
   notes: z.string().nullable().optional(),
 });
 
