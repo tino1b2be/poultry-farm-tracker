@@ -81,3 +81,50 @@ export function calculateEggProductionRate(
   if (liveBirds === 0 || daysWithEntries === 0) return null;
   return (totalEggs / (liveBirds * daysWithEntries)) * 100;
 }
+
+/**
+ * Returns the number of whole weeks between two dates (YYYY-MM-DD).
+ * Non-negative; if toDate < fromDate, returns 0.
+ */
+export function weeksBetween(fromDate: string, toDate: string): number {
+  const from = new Date(fromDate + 'T00:00:00Z');
+  const to = new Date(toDate + 'T00:00:00Z');
+  const diffMs = to.getTime() - from.getTime();
+  if (diffMs <= 0) return 0;
+  return Math.floor(diffMs / (1000 * 60 * 60 * 24 * 7));
+}
+
+export interface BirdAdditionForAge {
+  date: string;              // placement date YYYY-MM-DD
+  quantity: number;          // positive integer
+  ageAtPlacementWeeks: number; // age when placed
+}
+
+/**
+ * Weighted average flock age in weeks, computed as:
+ *   Σ(quantity_i × (weeksSincePlacement_i + ageAtPlacement_i)) / Σ(quantity_i)
+ *
+ * Returns null if the list is empty or total quantity is 0.
+ * asOfDate defaults to today if not provided.
+ */
+export function calculateWeightedAverageFlockAge(
+  additions: BirdAdditionForAge[],
+  asOfDate?: string,
+): number | null {
+  if (!additions || additions.length === 0) return null;
+
+  const today = asOfDate ?? new Date().toISOString().slice(0, 10);
+  let weightedSum = 0;
+  let totalQty = 0;
+
+  for (const a of additions) {
+    if (a.quantity <= 0) continue;
+    const weeksSince = weeksBetween(a.date, today);
+    const currentAge = weeksSince + a.ageAtPlacementWeeks;
+    weightedSum += a.quantity * currentAge;
+    totalQty += a.quantity;
+  }
+
+  if (totalQty === 0) return null;
+  return weightedSum / totalQty;
+}

@@ -99,3 +99,93 @@ describe('calculateEggProductionRate', () => {
     expect(calculateEggProductionRate(80, 100, 0)).toBeNull();
   });
 });
+
+describe('weeksBetween', () => {
+  it('returns 0 when dates are equal', async () => {
+    const { weeksBetween } = await import('./calculations');
+    expect(weeksBetween('2024-01-01', '2024-01-01')).toBe(0);
+  });
+
+  it('returns 1 after 7 days', async () => {
+    const { weeksBetween } = await import('./calculations');
+    expect(weeksBetween('2024-01-01', '2024-01-08')).toBe(1);
+  });
+
+  it('returns 0 for partial weeks (< 7 days)', async () => {
+    const { weeksBetween } = await import('./calculations');
+    expect(weeksBetween('2024-01-01', '2024-01-07')).toBe(0);
+  });
+
+  it('returns 0 when toDate is before fromDate', async () => {
+    const { weeksBetween } = await import('./calculations');
+    expect(weeksBetween('2024-01-10', '2024-01-01')).toBe(0);
+  });
+
+  it('returns 4 after 28 days', async () => {
+    const { weeksBetween } = await import('./calculations');
+    expect(weeksBetween('2024-01-01', '2024-01-29')).toBe(4);
+  });
+});
+
+describe('calculateWeightedAverageFlockAge', () => {
+  it('returns null for empty additions', async () => {
+    const { calculateWeightedAverageFlockAge } = await import('./calculations');
+    expect(calculateWeightedAverageFlockAge([], '2024-06-01')).toBeNull();
+  });
+
+  it('returns null when all quantities are zero', async () => {
+    const { calculateWeightedAverageFlockAge } = await import('./calculations');
+    expect(
+      calculateWeightedAverageFlockAge(
+        [{ date: '2024-01-01', quantity: 0, ageAtPlacementWeeks: 18 }],
+        '2024-06-01',
+      ),
+    ).toBeNull();
+  });
+
+  it('returns placement age when asOfDate equals placement date', async () => {
+    const { calculateWeightedAverageFlockAge } = await import('./calculations');
+    const result = calculateWeightedAverageFlockAge(
+      [{ date: '2024-01-01', quantity: 100, ageAtPlacementWeeks: 18 }],
+      '2024-01-01',
+    );
+    expect(result).toBe(18);
+  });
+
+  it('adds weeks elapsed to placement age for a single addition', async () => {
+    const { calculateWeightedAverageFlockAge } = await import('./calculations');
+    // 4 weeks after placement, placed at 18 weeks → now 22 weeks
+    const result = calculateWeightedAverageFlockAge(
+      [{ date: '2024-01-01', quantity: 100, ageAtPlacementWeeks: 18 }],
+      '2024-01-29',
+    );
+    expect(result).toBe(22);
+  });
+
+  it('computes weighted average across multiple additions', async () => {
+    const { calculateWeightedAverageFlockAge } = await import('./calculations');
+    // 100 birds placed 2024-01-01 at 18w → 4 weeks later = 22w
+    // 50 birds placed 2024-01-15 at 16w → 2 weeks later = 18w
+    // Weighted: (100×22 + 50×18) / 150 = (2200 + 900) / 150 = 20.666...
+    const result = calculateWeightedAverageFlockAge(
+      [
+        { date: '2024-01-01', quantity: 100, ageAtPlacementWeeks: 18 },
+        { date: '2024-01-15', quantity: 50, ageAtPlacementWeeks: 16 },
+      ],
+      '2024-01-29',
+    );
+    expect(result).toBeCloseTo(20.6667, 3);
+  });
+
+  it('ignores additions with zero quantity', async () => {
+    const { calculateWeightedAverageFlockAge } = await import('./calculations');
+    const result = calculateWeightedAverageFlockAge(
+      [
+        { date: '2024-01-01', quantity: 100, ageAtPlacementWeeks: 18 },
+        { date: '2024-01-15', quantity: 0, ageAtPlacementWeeks: 16 },
+      ],
+      '2024-01-01',
+    );
+    expect(result).toBe(18);
+  });
+});

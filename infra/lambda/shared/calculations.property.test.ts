@@ -105,3 +105,124 @@ describe('Property 3: Bird age calculation', () => {
     );
   });
 });
+
+
+// ═══════════════════════════════════════════════════════════════════
+// Property tests for calculateWeightedAverageFlockAge (layers-houses-model)
+// ═══════════════════════════════════════════════════════════════════
+
+import { calculateWeightedAverageFlockAge, weeksBetween } from './calculations';
+
+const arbWeeksBetweenDates = fc.tuple(
+  fc.date({ min: new Date('2020-01-01'), max: new Date('2025-12-31') }),
+  fc.integer({ min: 0, max: 520 }), // 0..10 years in weeks
+);
+
+describe('Property: weeksBetween is monotonic and non-negative', () => {
+  it('never returns negative', () => {
+    fc.assert(
+      fc.property(
+        fc.date({ min: new Date('2020-01-01'), max: new Date('2025-12-31') }),
+        fc.date({ min: new Date('2020-01-01'), max: new Date('2025-12-31') }),
+        (a, b) => {
+          const da = a.toISOString().slice(0, 10);
+          const db = b.toISOString().slice(0, 10);
+          expect(weeksBetween(da, db)).toBeGreaterThanOrEqual(0);
+        },
+      ),
+      { numRuns: 100 },
+    );
+  });
+
+  it('is non-decreasing as toDate increases', () => {
+    fc.assert(
+      fc.property(arbWeeksBetweenDates, fc.integer({ min: 0, max: 365 }), (tuple, extraDays) => {
+        const [fromDate, weeks] = tuple;
+        const from = fromDate.toISOString().slice(0, 10);
+        const mid = new Date(fromDate.getTime() + weeks * 7 * 86400_000).toISOString().slice(0, 10);
+        const later = new Date(fromDate.getTime() + (weeks * 7 + extraDays) * 86400_000)
+          .toISOString()
+          .slice(0, 10);
+        expect(weeksBetween(from, later)).toBeGreaterThanOrEqual(weeksBetween(from, mid));
+      }),
+      { numRuns: 100 },
+    );
+  });
+});
+
+describe('Property: calculateWeightedAverageFlockAge invariants', () => {
+  const arbAddition = fc.record({
+    date: fc
+      .date({ min: new Date('2023-01-01'), max: new Date('2024-12-31') })
+      .map((d) => d.toISOString().slice(0, 10)),
+    quantity: fc.integer({ min: 1, max: 10_000 }),
+    ageAtPlacementWeeks: fc.integer({ min: 0, max: 80 }),
+  });
+
+  it('result is >= minimum of current ages across additions', () => {
+    fc.assert(
+      fc.property(fc.array(arbAddition, { minLength: 1, maxLength: 20 }), (additions) => {
+        const asOf = '2025-06-01';
+        const avg = calculateWeightedAverageFlockAge(additions, asOf);
+        if (avg === null) return;
+        const currentAges = additions.map(
+          (a) => weeksBetween(a.date, asOf) + a.ageAtPlacementWeeks,
+        );
+        const minAge = Math.min(...currentAges);
+        // Weighted average must be >= minimum individual age (tolerance for floats)
+        expect(avg).toBeGreaterThanOrEqual(minAge - 0.001);
+      }),
+      { numRuns: 100 },
+    );
+  });
+
+  it('result is <= maximum of current ages across additions', () => {
+    fc.assert(
+      fc.property(fc.array(arbAddition, { minLength: 1, maxLength: 20 }), (additions) => {
+        const asOf = '2025-06-01';
+        const avg = calculateWeightedAverageFlockAge(additions, asOf);
+        if (avg === null) return;
+        const currentAges = additions.map(
+          (a) => weeksBetween(a.date, asOf) + a.ageAtPlacementWeeks,
+        );
+        const maxAge = Math.max(...currentAges);
+        expect(avg).toBeLessThanOrEqual(maxAge + 0.001);
+      }),
+      { numRuns: 100 },
+    );
+  });
+
+  it('returns null for empty array', () => {
+    expect(calculateWeightedAverageFlockAge([], '2025-01-01')).toBeNull();
+  });
+
+  it('is age-at-placement when asOfDate equals placement (single addition)', () => {
+    fc.assert(
+      fc.property(arbAddition, (a) => {
+        const avg = calculateWeightedAverageFlockAge([a], a.date);
+        expect(avg).toBe(a.ageAtPlacementWeeks);
+      }),
+      { numRuns: 50 },
+    );
+  });
+
+  it('is unchanged if a zero-quantity addition is appended', () => {
+    fc.assert(
+      fc.property(
+        fc.array(arbAddition, { minLength: 1, maxLength: 10 }),
+        arbAddition,
+        (additions, extra) => {
+          const asOf = '2025-06-01';
+          const baseline = calculateWeightedAverageFlockAge(additions, asOf);
+          const withZero = calculateWeightedAverageFlockAge(
+            [...additions, { ...extra, quantity: 0 }],
+            asOf,
+          );
+          if (baseline === null) expect(withZero).toBeNull();
+          else expect(withZero).toBeCloseTo(baseline, 6);
+        },
+      ),
+      { numRuns: 100 },
+    );
+  });
+});

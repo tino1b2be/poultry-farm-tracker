@@ -12,11 +12,22 @@ export function batchPK(farmId: string, batchId: string): string {
   return `FARM#${farmId}#BATCH#${batchId}`;
 }
 
+/** Build a house-scoped partition key: FARM#{farmId}#HOUSE#{houseId} */
+export function housePK(farmId: string, houseId: string): string {
+  return `FARM#${farmId}#HOUSE#${houseId}`;
+}
+
+/** Build a house GSI-3 partition key: HOUSE#{houseId} */
+export function houseGSI3PK(houseId: string): string {
+  return `HOUSE#${houseId}`;
+}
+
 // ── Sort-key builders ────────────────────────────────────────────────
 
 export const SK = {
   meta: (): string => 'META',
   batch: (batchId: string): string => `BATCH#${batchId}`,
+  house: (houseId: string): string => `HOUSE#${houseId}`,
   daily: (date: string): string => `DAILY#${date}`,
   feed: (date: string, recordId: string): string => `FEED#${date}#${recordId}`,
   birdSale: (date: string, recordId: string): string => `BIRDSALE#${date}#${recordId}`,
@@ -27,8 +38,23 @@ export const SK = {
   inventory: (itemName: string, date: string, recordId: string): string =>
     `INV#${itemName}#${date}#${recordId}`,
   homeUse: (date: string, recordId: string): string => `HOMEUSE#${date}#${recordId}`,
+  birdAddition: (date: string, recordId: string): string => `BIRDADD#${date}#${recordId}`,
   user: (userId: string): string => `USER#${userId}`,
   invite: (code: string): string => `INVITE#${code}`,
+} as const;
+
+// ── GSI-2 sort key builders for house records (H-prefixed to distinguish from batch records) ──
+
+export const GSI2SK_H = {
+  daily: (date: string): string => `HDAILY#${date}`,
+  feed: (date: string, recordId: string): string => `HFEED#${date}#${recordId}`,
+  birdSale: (date: string, recordId: string): string => `HBIRDSALE#${date}#${recordId}`,
+  eggSale: (date: string, recordId: string): string => `HEGGSALE#${date}#${recordId}`,
+  expense: (date: string, recordId: string): string => `HEXPENSE#${date}#${recordId}`,
+  vaccination: (date: string, recordId: string): string => `HVAC#${date}#${recordId}`,
+  mortality: (date: string, recordId: string): string => `HMORT#${date}#${recordId}`,
+  homeUse: (date: string, recordId: string): string => `HHOMEUSE#${date}#${recordId}`,
+  birdAddition: (date: string, recordId: string): string => `BIRDADD#${date}#${recordId}`,
 } as const;
 
 // ── DynamoDB client setup ────────────────────────────────────────────
