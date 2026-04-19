@@ -7,6 +7,7 @@ vi.mock('../shared/db', () => ({
   SK: {
     meta: () => 'META',
     user: (userId: string) => `USER#${userId}`,
+    house: (houseId: string) => `HOUSE#${houseId}`,
   },
   putItem: vi.fn(),
   getItem: vi.fn(),
@@ -62,8 +63,8 @@ describe('farmOnboard handler', () => {
       expect(body.name).toBe('My Farm');
       expect(body.createdAt).toBeDefined();
 
-      // Should have called putItem twice: farm + user profile
-      expect(putItem).toHaveBeenCalledTimes(2);
+      // Should have called putItem three times: farm + user profile + default house
+      expect(putItem).toHaveBeenCalledTimes(3);
 
       // First call: Farm record
       const farmRecord = vi.mocked(putItem).mock.calls[0][0];
@@ -81,6 +82,18 @@ describe('farmOnboard handler', () => {
       expect(userRecord.GSI1PK).toBe('USER#user-123');
       expect(userRecord.role).toBe('owner');
       expect(userRecord.farmId).toBe(body.farmId);
+
+      // Third call: default House record
+      const houseRecord = vi.mocked(putItem).mock.calls[2][0];
+      expect(houseRecord.PK).toMatch(/^FARM#/);
+      expect((houseRecord.SK as string)).toMatch(/^HOUSE#/);
+      expect(houseRecord.name).toBe('Main House');
+      expect(houseRecord.isDefault).toBe(true);
+      expect(houseRecord.status).toBe('active');
+      expect(houseRecord.farmId).toBe(body.farmId);
+
+      // Response includes defaultHouseId
+      expect(body.defaultHouseId).toBeDefined();
     });
 
     it('returns 400 for missing required fields', async () => {

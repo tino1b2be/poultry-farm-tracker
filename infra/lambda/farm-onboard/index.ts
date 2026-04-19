@@ -57,6 +57,7 @@ async function handleCreateFarm(
   const { name, location, contact } = parsed.data;
   const farmId = randomUUID();
   const now = new Date().toISOString();
+  const today = now.slice(0, 10);
 
   // Create Farm record
   await putItem({
@@ -84,7 +85,28 @@ async function handleCreateFarm(
     joinDate: now,
   });
 
-  return created({ farmId, name, createdAt: now });
+  // Create default House record for layer operations
+  const defaultHouseId = randomUUID();
+  await putItem({
+    PK: farmPK(farmId),
+    SK: SK.house(defaultHouseId),
+    houseId: defaultHouseId,
+    farmId,
+    name: 'Main House',
+    description: null,
+    startDate: today,
+    isDefault: true,
+    status: 'active',
+    isMolting: false,
+    moltStartDate: null,
+    moltEndDate: null,
+    lightingHoursTarget: null,
+    notes: null,
+    createdAt: now,
+    createdBy: userId,
+  });
+
+  return created({ farmId, name, createdAt: now, defaultHouseId });
 }
 
 async function handleGetMyFarms(userId: string): Promise<APIGatewayProxyResultV2> {
