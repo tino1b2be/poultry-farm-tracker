@@ -117,59 +117,59 @@
 - _Requirements: R10, NFR4_
 
 ### 13. Frontend: House Context and Navigation
-- [ ] 13.1 Create `frontend/src/contexts/HouseContext.tsx` mirroring `BatchContext` but for houses (provides `houses`, `activeHouse`, `refreshHouses`)
-- [ ] 13.2 Add `HouseProvider` to `App.tsx` alongside `BatchProvider`
-- [ ] 13.3 Update `MenuPage.tsx` and `BottomNav.tsx` to include "Houses" entry
-- [ ] 13.4 Update menu filtering by role (owner sees manage, operator sees log, viewer sees view)
+- [x] 13.1 Create `frontend/src/contexts/HouseContext.tsx` mirroring `BatchContext` but for houses (provides `houses`, `activeHouse`, `refreshHouses`)
+- [x] 13.2 Add `HouseProvider` to `App.tsx` alongside `BatchProvider`
+- [x] 13.3 Update `MenuPage.tsx` and `BottomNav.tsx` to include "Houses" entry
+- [x] 13.4 Update menu filtering by role (owner sees manage, operator sees log, viewer sees view)
 - _Requirements: R10.1_
 
 ### 14. Frontend: House List, Create, Archive
-- [ ] 14.1 Create `frontend/src/pages/HouseListPage.tsx` with list view and "+ New House" form
-- [ ] 14.2 Show default house with a badge
-- [ ] 14.3 Archive button (owner only, with confirmation)
-- [ ] 14.4 Route `/houses` in `App.tsx`
+- [x] 14.1 Create `frontend/src/pages/HouseListPage.tsx` with list view and "+ New House" form
+- [x] 14.2 Show default house with a badge
+- [x] 14.3 Archive button (owner only, with confirmation)
+- [x] 14.4 Route `/houses` in `App.tsx`
 - _Requirements: R1_
 
 ### 15. Frontend: Bird Additions Page
-- [ ] 15.1 Create `frontend/src/pages/BirdAdditionPage.tsx` with form (house selector, date, quantity, costPerBird, supplier, ageAtPlacementWeeks, notes) and list view
-- [ ] 15.2 Auto-compute total cost display
-- [ ] 15.3 Route `/bird-additions` in `App.tsx`
+- [x] 15.1 Create `frontend/src/pages/BirdAdditionPage.tsx` with form (house selector, date, quantity, costPerBird, supplier, ageAtPlacementWeeks, notes) and list view
+- [x] 15.2 Auto-compute total cost display
+- [x] 15.3 Route `/bird-additions` in `App.tsx`
 - _Requirements: R2_
 
 ### 16. Frontend: House Daily Entry Form
-- [ ] 16.1 Create `frontend/src/components/forms/HouseDailyEntryForm.tsx` (house selector, date, eggsCollected, eggsBroken, feedKg, waterL, mortalityCount, notes)
-- [ ] 16.2 Use calendar strip similar to existing DailyEntryForm
-- [ ] 16.3 Pre-select default house if user has only one
-- [ ] 16.4 Replace/repurpose `DailyEntryPage` to route to batch form or house form based on context
+- [x] 16.1 Create `frontend/src/components/forms/HouseDailyEntryForm.tsx` (house selector, date, eggsCollected, eggsBroken, feedKg, waterL, mortalityCount, notes)
+- [x] 16.2 Use calendar strip similar to existing DailyEntryForm
+- [x] 16.3 Pre-select default house if user has only one
+- [x] 16.4 Replace/repurpose `DailyEntryPage` to route to batch form or house form based on context
 - _Requirements: R3, R10.2_
 
 ### 17. Frontend: House Egg Sales and Bird Sales Forms
-- [ ] 17.1 Refactor `EggSalesForm.tsx` to target a house (remove the `batches.some((b) => b.flockType === 'layer')` logic)
-- [ ] 17.2 Create `HouseBirdSalesForm.tsx` or repurpose existing `BirdSalesForm` with a mode (batch vs house)
-- [ ] 17.3 Pre-select default house
+- [x] 17.1 Refactor `EggSalesForm.tsx` to target a house (remove the `batches.some((b) => b.flockType === 'layer')` logic)
+- [x] 17.2 Create `HouseBirdSalesForm.tsx` or repurpose existing `BirdSalesForm` with a mode (batch vs house)
+- [x] 17.3 Pre-select default house
 - _Requirements: R4, R10.3, R10.4_
 
 ### 18. Frontend: House Feed, Expenses, Vaccination, Mortality, Home Use Forms
-- [ ] 18.1 Create or refactor forms to target `activeHouse` when in layer context
-- [ ] 18.2 Route accordingly from MenuPage
+- [x] 18.1 Create or refactor forms to target `activeHouse` when in layer context
+- [x] 18.2 Route accordingly from MenuPage
 - _Requirements: R5, R6, R7_
 
 ### 19. Frontend: House Dashboard
-- [ ] 19.1 Create `frontend/src/pages/HouseDashboardPage.tsx` using similar patterns to batch dashboard
-- [ ] 19.2 Show MetricCards for live birds, avg flock age, eggs collected, feed, revenue, costs, profit, mortality
-- [ ] 19.3 Add basic trend chart for eggs collected over time
-- [ ] 19.4 Route `/houses/{houseId}/dashboard` in `App.tsx`
+- [x] 19.1 Create `frontend/src/pages/HouseDashboardPage.tsx` using similar patterns to batch dashboard
+- [x] 19.2 Show MetricCards for live birds, avg flock age, eggs collected, feed, revenue, costs, profit, mortality
+- [x] 19.3 Add basic trend chart for eggs collected over time
+- [x] 19.4 Route `/houses/{houseId}/dashboard` in `App.tsx`
 - _Requirements: R8_
 
 ### 20. Frontend: Farm Dashboard Update
-- [ ] 20.1 Update `FarmDashboardView.tsx` to show combined broiler+layer totals
-- [ ] 20.2 Add drill-down toggle: by broiler batches / by layer houses
+- [x] 20.1 Update `FarmDashboardView.tsx` to show combined broiler+layer totals
+- [x] 20.2 Add drill-down toggle: by broiler batches / by layer houses
 - _Requirements: R9_
 
 ### 21. Deployment
-- [ ] 21.1 Confirm GSI-3 is in the CDK DatabaseStack
-- [ ] 21.2 Manually destroy existing `PoultryDevDatabaseStack` table (or document in deploy step)
-- [ ] 21.3 Merge feature branch to `dev`, confirm GitHub Actions deploy-dev succeeds
+- [x] 21.1 Confirm GSI-3 is in the CDK DatabaseStack
+- [x] 21.2 Manually destroy existing `PoultryDevDatabaseStack` table (or document in deploy step)
+- [x] 21.3 Merge feature branch to `dev`, confirm GitHub Actions deploy-dev succeeds
 - [ ] 21.4 Smoke test: create farm → verify default house → add birds → log daily entry → view dashboard
 - [ ] 21.5 Update README with the new model if needed
 - _Requirements: NFR3_
