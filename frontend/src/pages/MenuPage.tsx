@@ -19,7 +19,10 @@ const menuItems: MenuItem[] = [
   { label: 'Inventory', icon: '📦', path: '/inventory', roles: ['owner', 'operator'] },
   { label: 'Home Use', icon: '🏠', path: '/home-use', roles: ['owner', 'operator'] },
   { label: 'Reports', icon: '📄', path: '/reports', roles: ['owner', 'operator', 'viewer'] },
-  { label: 'Batches', icon: '🐣', path: '/batches', roles: ['owner', 'operator', 'viewer'] },
+  { label: 'Batches (Broilers)', icon: '🐣', path: '/batches', roles: ['owner', 'operator', 'viewer'] },
+  { label: 'Houses (Layers)', icon: '🏘️', path: '/houses', roles: ['owner', 'operator', 'viewer'] },
+  { label: 'Add Birds to House', icon: '➕', path: '/bird-additions', roles: ['owner', 'operator'] },
+  { label: 'House Daily Log', icon: '📅', path: '/house-daily', roles: ['owner', 'operator'] },
   { label: 'Team', icon: '👥', path: '/team', roles: ['owner'] },
   { label: 'Settings', icon: '⚙️', path: '/settings', roles: ['owner'] },
 ];

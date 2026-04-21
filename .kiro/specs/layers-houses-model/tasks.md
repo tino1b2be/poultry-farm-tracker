@@ -105,7 +105,7 @@
 ### 11. Farm Dashboard Aggregation Update
 - [x] 11.1 Update `handleGetFarmDashboard` in `dashboard` Lambda to aggregate across both batches AND houses
 - [x] 11.2 Include breakdown-by-entity-type in response (batchCount, houseCount, and per-type totals)
-- [x] 11.3 Update existing integration tests; add new ones for mixed broiler+layer farms
+- [ ] 11.3 Update existing integration tests; add new ones for mixed broiler+layer farms
 - _Requirements: R9_
 
 ### 12. Broiler Cleanup: Remove Layer Branching
