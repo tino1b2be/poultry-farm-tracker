@@ -55,6 +55,10 @@ jobs:
         run: npm ci
         working-directory: infra
 
+      - name: Bootstrap CDK in us-east-1 (for CloudFront cert)
+        run: npx cdk bootstrap aws://YOUR_AWS_ACCOUNT_ID/us-east-1 --context env=${{ env.CDK_ENV }}
+        working-directory: infra
+
       - name: CDK deploy
         run: npx cdk deploy --all --context env=${{ env.CDK_ENV }} --require-approval never
         working-directory: infra

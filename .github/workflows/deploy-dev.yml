@@ -52,6 +52,8 @@ jobs:
           role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
       - run: npm ci
+      - name: Bootstrap CDK in us-east-1 (for CloudFront cert)
+        run: npx cdk bootstrap aws://${{ secrets.AWS_ACCOUNT_ID || 'YOUR_AWS_ACCOUNT_ID' }}/us-east-1 --context env=${{ env.CDK_ENV }}
       - name: CDK deploy all stacks
         run: npx cdk deploy --all --context env=${{ env.CDK_ENV }} --require-approval never
 
