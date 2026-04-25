@@ -4,6 +4,10 @@
  * Writes directly to DynamoDB using IAM credentials (no Cognito needed).
  * Designed for CI/CD pipelines where the runner has IAM access.
  *
+ * Schema (broiler = batch, layer = house):
+ *   - Broilers: FARM#{farmId} / BATCH#{batchId} + batch-scoped DAILY/FEED/BIRDSALE/etc.
+ *   - Layers:   FARM#{farmId} / HOUSE#{houseId} + house-scoped BIRDADD/DAILY/EGGSALE/etc.
+ *
  * Usage:
  *   TABLE_NAME=PoultryDevDatabaseStack-PoultryFarmTable \
  *   FARM_ID=REDACTED_FARM_ID \
@@ -15,7 +19,7 @@
  */
 
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
-import { DynamoDBDocumentClient, PutCommand, QueryCommand, DeleteCommand, BatchWriteCommand } from '@aws-sdk/lib-dynamodb';
+import { DynamoDBDocumentClient, PutCommand, QueryCommand, BatchWriteCommand } from '@aws-sdk/lib-dynamodb';
 import { randomUUID } from 'crypto';
 
 const TABLE_NAME = process.env.TABLE_NAME || 'PoultryDevDatabaseStack-PoultryFarmTable';
@@ -31,8 +35,12 @@ const db = DynamoDBDocumentClient.from(client, { marshallOptions: { removeUndefi
 // ─── Key helpers (mirror shared/db.ts) ───────────────────────────────
 const farmPK = (fid: string) => `FARM#${fid}`;
 const batchPK = (fid: string, bid: string) => `FARM#${fid}#BATCH#${bid}`;
+const housePK = (fid: string, hid: string) => `FARM#${fid}#HOUSE#${hid}`;
+const houseGSI3PK = (hid: string) => `HOUSE#${hid}`;
+
 const SK = {
   batch: (id: string) => `BATCH#${id}`,
+  house: (id: string) => `HOUSE#${id}`,
   daily: (d: string) => `DAILY#${d}`,
   feed: (d: string, rid: string) => `FEED#${d}#${rid}`,
   birdSale: (d: string, rid: string) => `BIRDSALE#${d}#${rid}`,
@@ -40,6 +48,19 @@ const SK = {
   expense: (d: string, rid: string) => `EXPENSE#${d}#${rid}`,
   mortality: (d: string, rid: string) => `MORT#${d}#${rid}`,
   homeUse: (d: string, rid: string) => `HOMEUSE#${d}#${rid}`,
+  birdAddition: (d: string, rid: string) => `BIRDADD#${d}#${rid}`,
+};
+
+// GSI2 sort-key builders for house-scoped records (H-prefixed)
+const GSI2SK_H = {
+  daily: (d: string) => `HDAILY#${d}`,
+  feed: (d: string, rid: string) => `HFEED#${d}#${rid}`,
+  birdSale: (d: string, rid: string) => `HBIRDSALE#${d}#${rid}`,
+  eggSale: (d: string, rid: string) => `HEGGSALE#${d}#${rid}`,
+  expense: (d: string, rid: string) => `HEXPENSE#${d}#${rid}`,
+  mortality: (d: string, rid: string) => `HMORT#${d}#${rid}`,
+  homeUse: (d: string, rid: string) => `HHOMEUSE#${d}#${rid}`,
+  birdAddition: (d: string, rid: string) => `BIRDADD#${d}#${rid}`,
 };
 
 async function put(item: Record<string, unknown>) {
@@ -66,124 +87,127 @@ function randInt(min: number, max: number): number {
 function pick<T>(arr: T[]): T { return arr[Math.floor(Math.random() * arr.length)]; }
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-// ─── Clear existing batch data ───────────────────────────────────────
+// ─── Clear existing farm data ───────────────────────────────────────
 async function clearFarmData() {
   console.log('Clearing existing farm data...');
-  // Query all items with PK starting with FARM#{farmId}
-  const prefixes = [farmPK(FARM_ID)];
-  
-  for (const prefix of prefixes) {
+
+  async function deleteByPk(pk: string) {
     let lastKey: Record<string, unknown> | undefined;
     do {
       const res = await db.send(new QueryCommand({
         TableName: TABLE_NAME,
         KeyConditionExpression: 'PK = :pk',
-        ExpressionAttributeValues: { ':pk': prefix },
+        ExpressionAttributeValues: { ':pk': pk },
         ExclusiveStartKey: lastKey,
         ProjectionExpression: 'PK, SK',
       }));
       const items = (res.Items || []) as Array<{ PK: string; SK: string }>;
-      
-      // Delete in batches of 25
       for (let i = 0; i < items.length; i += 25) {
-        const batch = items.slice(i, i + 25);
-        if (batch.length === 0) continue;
+        const slice = items.slice(i, i + 25);
+        if (slice.length === 0) continue;
         await db.send(new BatchWriteCommand({
           RequestItems: {
-            [TABLE_NAME]: batch.map(item => ({
-              DeleteRequest: { Key: { PK: item.PK, SK: item.SK } }
-            }))
-          }
+            [TABLE_NAME]: slice.map((it) => ({
+              DeleteRequest: { Key: { PK: it.PK, SK: it.SK } },
+            })),
+          },
         }));
-      }
-      
-      // Also query batch-scoped items
-      for (const item of items) {
-        if (item.SK.startsWith('BATCH#')) {
-          const batchId = item.SK.replace('BATCH#', '');
-          const bpk = batchPK(FARM_ID, batchId);
-          let bLastKey: Record<string, unknown> | undefined;
-          do {
-            const bRes = await db.send(new QueryCommand({
-              TableName: TABLE_NAME,
-              KeyConditionExpression: 'PK = :pk',
-              ExpressionAttributeValues: { ':pk': bpk },
-              ExclusiveStartKey: bLastKey,
-              ProjectionExpression: 'PK, SK',
-            }));
-            const bItems = (bRes.Items || []) as Array<{ PK: string; SK: string }>;
-            for (let j = 0; j < bItems.length; j += 25) {
-              const bBatch = bItems.slice(j, j + 25);
-              if (bBatch.length === 0) continue;
-              await db.send(new BatchWriteCommand({
-                RequestItems: {
-                  [TABLE_NAME]: bBatch.map(bi => ({
-                    DeleteRequest: { Key: { PK: bi.PK, SK: bi.SK } }
-                  }))
-                }
-              }));
-            }
-            bLastKey = bRes.LastEvaluatedKey as Record<string, unknown> | undefined;
-          } while (bLastKey);
-        }
       }
       lastKey = res.LastEvaluatedKey as Record<string, unknown> | undefined;
     } while (lastKey);
   }
-  
-  // Re-create the farm META record
+
+  // 1. Collect batch + house IDs from farm-scoped items
+  let lastKey: Record<string, unknown> | undefined;
+  const batchIds: string[] = [];
+  const houseIds: string[] = [];
+  do {
+    const res = await db.send(new QueryCommand({
+      TableName: TABLE_NAME,
+      KeyConditionExpression: 'PK = :pk',
+      ExpressionAttributeValues: { ':pk': farmPK(FARM_ID) },
+      ExclusiveStartKey: lastKey,
+      ProjectionExpression: 'PK, SK',
+    }));
+    for (const it of (res.Items || []) as Array<{ PK: string; SK: string }>) {
+      if (it.SK.startsWith('BATCH#')) batchIds.push(it.SK.slice('BATCH#'.length));
+      else if (it.SK.startsWith('HOUSE#')) houseIds.push(it.SK.slice('HOUSE#'.length));
+    }
+    lastKey = res.LastEvaluatedKey as Record<string, unknown> | undefined;
+  } while (lastKey);
+
+  // 2. Delete all batch-scoped + house-scoped records
+  for (const bid of batchIds) await deleteByPk(batchPK(FARM_ID, bid));
+  for (const hid of houseIds) await deleteByPk(housePK(FARM_ID, hid));
+
+  // 3. Delete farm-scoped records (batches, houses, etc.) — but preserve META + USER rows
+  lastKey = undefined;
+  do {
+    const res = await db.send(new QueryCommand({
+      TableName: TABLE_NAME,
+      KeyConditionExpression: 'PK = :pk',
+      ExpressionAttributeValues: { ':pk': farmPK(FARM_ID) },
+      ExclusiveStartKey: lastKey,
+      ProjectionExpression: 'PK, SK',
+    }));
+    const items = (res.Items || []) as Array<{ PK: string; SK: string }>;
+    const toDelete = items.filter((it) => it.SK !== 'META' && !it.SK.startsWith('USER#'));
+    for (let i = 0; i < toDelete.length; i += 25) {
+      const slice = toDelete.slice(i, i + 25);
+      if (slice.length === 0) continue;
+      await db.send(new BatchWriteCommand({
+        RequestItems: {
+          [TABLE_NAME]: slice.map((it) => ({
+            DeleteRequest: { Key: { PK: it.PK, SK: it.SK } },
+          })),
+        },
+      }));
+    }
+    lastKey = res.LastEvaluatedKey as Record<string, unknown> | undefined;
+  } while (lastKey);
+
+  // 4. Ensure farm META + owner USER rows exist
   await put({
-    PK: farmPK(FARM_ID),
-    SK: 'META',
-    farmId: FARM_ID,
-    name: 'Nyere',
-    location: 'Mutare, Zimbabwe',
-    contact: '+000000000000',
-    ownerId: OWNER_ID,
+    PK: farmPK(FARM_ID), SK: 'META',
+    farmId: FARM_ID, name: 'Nyere', location: 'Mutare, Zimbabwe',
+    contact: '+000000000000', ownerId: OWNER_ID,
     createdAt: new Date().toISOString(),
   });
-  
-  // Re-create the owner user profile
   await put({
-    PK: farmPK(FARM_ID),
-    SK: `USER#${OWNER_ID}`,
-    GSI1PK: `USER#${OWNER_ID}`,
-    GSI1SK: farmPK(FARM_ID),
-    userId: OWNER_ID,
-    email: '12063392+tino1b2be@users.noreply.github.com',
-    farmId: FARM_ID,
-    role: 'owner',
-    joinDate: new Date().toISOString().slice(0, 10),
+    PK: farmPK(FARM_ID), SK: `USER#${OWNER_ID}`,
+    GSI1PK: `USER#${OWNER_ID}`, GSI1SK: farmPK(FARM_ID),
+    userId: OWNER_ID, email: '12063392+tino1b2be@users.noreply.github.com', farmId: FARM_ID,
+    role: 'owner', joinDate: new Date().toISOString().slice(0, 10),
     createdBy: OWNER_ID,
   });
-  
-  console.log('✓ Farm data cleared and base records recreated');
+
+  console.log(`✓ Cleared ${batchIds.length} batches, ${houseIds.length} houses; base records restored`);
 }
 
-// ─── Batch creation ──────────────────────────────────────────────────
+// ═══════════════════════════════════════════════════════════════════
+// Broiler seeding (batches)
+// ═══════════════════════════════════════════════════════════════════
+
 async function createBatch(p: {
-  flockType: 'broiler' | 'layer'; birdsStocked: number; startDate: string;
+  birdsStocked: number; startDate: string;
   initialInvestment: number; chickCost: number; name?: string;
 }): Promise<string> {
   const batchId = randomUUID();
   const now = new Date().toISOString();
-  const pluralType = p.flockType === 'broiler' ? 'Broilers' : 'Layers';
-  const batchName = p.name || `${pluralType}-${p.startDate}-A`;
-
+  const batchName = p.name || `Broilers-${p.startDate}-A`;
   await put({
     PK: farmPK(FARM_ID), SK: SK.batch(batchId),
     batchId, farmId: FARM_ID, name: batchName,
-    flockType: p.flockType, birdsStocked: p.birdsStocked,
+    flockType: 'broiler', birdsStocked: p.birdsStocked,
     startDate: p.startDate, status: 'active',
     initialInvestment: p.initialInvestment, chickCost: p.chickCost,
-    targetMarketWeight: p.flockType === 'broiler' ? 2.0 : 0,
+    targetMarketWeight: 2.0,
     createdBy: OWNER_ID, createdAt: now, updatedAt: now,
   });
   console.log(`  ✓ Batch: ${batchName} (${batchId.slice(0, 8)})`);
   return batchId;
 }
 
-// ─── Daily entries ───────────────────────────────────────────────────
 function distributeMortality(total: number, days: number): number[] {
   const s = new Array(days).fill(0);
   let rem = total;
@@ -199,40 +223,29 @@ function distributeMortality(total: number, days: number): number[] {
   return s;
 }
 
-async function seedDailyEntries(batchId: string, p: {
-  flockType: 'broiler' | 'layer'; birdsStocked: number; startDate: string;
+async function seedBroilerDaily(batchId: string, p: {
+  birdsStocked: number; startDate: string;
   durationDays: number; mortalityPct: number;
 }) {
   const totalDeaths = Math.round(p.birdsStocked * p.mortalityPct / 100);
   const mort = distributeMortality(totalDeaths, p.durationDays);
   let alive = p.birdsStocked;
   const pk = batchPK(FARM_ID, batchId);
-  const layStart = p.flockType === 'layer' ? 90 : Infinity;
 
   for (let d = 0; d < p.durationDays; d++) {
     const date = addDays(p.startDate, d);
     alive -= mort[d];
     if (alive < 0) alive = 0;
 
-    let feedKg: number, waterL: number;
-    let eggsCollected: number | undefined;
+    const base = d < 14 ? 5 : d < 35 ? 8 : 12;
+    const feedKg = vary(base * (alive / p.birdsStocked), 12);
+    const waterL = vary(feedKg * 2, 10);
 
-    if (p.flockType === 'broiler') {
-      const base = d < 14 ? 5 : d < 35 ? 8 : 12;
-      feedKg = vary(base * (alive / p.birdsStocked), 12);
-      waterL = vary(feedKg * 2, 10);
-    } else {
-      feedKg = vary(alive * 0.11, 8);
-      waterL = vary(feedKg * 2, 10);
-      if (d >= layStart && alive > 0) eggsCollected = Math.round(vary(alive * 0.9, 5));
-    }
-
-    const birdAge = d;
     await put({
       PK: pk, SK: SK.daily(date),
-      batchId, farmId: FARM_ID, date, birdAge,
+      batchId, farmId: FARM_ID, date, birdAge: d,
       feedKg: round2(feedKg), waterL: round2(waterL),
-      mortalityCount: mort[d], eggsCollected: eggsCollected ?? null,
+      mortalityCount: mort[d], eggsCollected: null,
       notes: null, createdBy: OWNER_ID, updatedAt: new Date().toISOString(),
       GSI2PK: farmPK(FARM_ID), GSI2SK: `DAILY#${date}`,
     });
@@ -240,7 +253,6 @@ async function seedDailyEntries(batchId: string, p: {
   console.log(`    ✓ ${p.durationDays} daily entries`);
 }
 
-// ─── Feed purchases ──────────────────────────────────────────────────
 async function seedBroilerFeed(batchId: string, startDate: string) {
   const pk = batchPK(FARM_ID, batchId);
   const feeds = [
@@ -268,32 +280,7 @@ async function seedBroilerFeed(batchId: string, startDate: string) {
   console.log(`    ✓ 8 feed purchases`);
 }
 
-async function seedLayerFeed(batchId: string, startDate: string, durationDays: number) {
-  const pk = batchPK(FARM_ID, batchId);
-  const months = Math.ceil(durationDays / 30);
-  let count = 0;
-  for (let m = 0; m < months; m++) {
-    for (let i = 0; i < 10; i++) {
-      const dayOff = m * 30 + i * 3;
-      if (dayOff >= durationDays) break;
-      const date = addDays(startDate, dayOff);
-      const rid = randomUUID();
-      await put({
-        PK: pk, SK: SK.feed(date, rid),
-        batchId, farmId: FARM_ID, date, feedType: 'layer_mash',
-        quantityKg: 50, unitPrice: 0.56, totalCost: 28,
-        supplier: 'Local Feed Mill', notes: null,
-        createdBy: OWNER_ID, createdAt: new Date().toISOString(),
-        GSI2PK: farmPK(FARM_ID), GSI2SK: `FEED#${date}`,
-      });
-      count++;
-    }
-  }
-  console.log(`    ✓ ${count} feed purchases`);
-}
-
-// ─── Bird sales ──────────────────────────────────────────────────────
-async function seedBirdSales(batchId: string, startDate: string, birdsStocked: number, mortPct: number, homeUseBirds: number) {
+async function seedBroilerBirdSales(batchId: string, startDate: string, birdsStocked: number, mortPct: number, homeUseBirds: number) {
   const pk = batchPK(FARM_ID, batchId);
   const deaths = Math.round(birdsStocked * mortPct / 100);
   const toSell = birdsStocked - deaths - homeUseBirds;
@@ -328,31 +315,6 @@ async function seedBirdSales(batchId: string, startDate: string, birdsStocked: n
   console.log(`    ✓ Bird sales: ${retail} retail + ${wholesale} wholesale`);
 }
 
-// ─── Egg sales ───────────────────────────────────────────────────────
-async function seedEggSales(batchId: string, startDate: string, durationDays: number, birdsStocked: number) {
-  const pk = batchPK(FARM_ID, batchId);
-  let count = 0;
-  for (let d = 90; d < durationDays; d += 7) {
-    const eggs = Math.round(vary(birdsStocked * 0.9 * 7, 8));
-    const crates = round2(eggs / 30);
-    if (crates <= 0) continue;
-    const date = addDays(startDate, d);
-    const rid = randomUUID();
-    await put({
-      PK: pk, SK: SK.eggSale(date, rid),
-      batchId, farmId: FARM_ID, date,
-      buyerName: pick(['Egg Trader', 'Market Vendor', 'Restaurant Supply']),
-      cratesSold: crates, pricePerCrate: 3.0, totalRevenue: round2(crates * 3),
-      paymentMethod: pick(['cash', 'mobile_money']), notes: null,
-      createdBy: OWNER_ID, createdAt: new Date().toISOString(),
-      GSI2PK: farmPK(FARM_ID), GSI2SK: `EGGSALE#${date}`,
-    });
-    count++;
-  }
-  console.log(`    ✓ ${count} egg sales`);
-}
-
-// ─── Expenses ────────────────────────────────────────────────────────
 async function seedBroilerExpenses(batchId: string, startDate: string) {
   const pk = batchPK(FARM_ID, batchId);
   for (const [day, desc] of [[3, 'Vitamins and electrolytes'], [21, 'Dewormer']] as const) {
@@ -368,21 +330,6 @@ async function seedBroilerExpenses(batchId: string, startDate: string) {
   console.log(`    ✓ 2 expenses`);
 }
 
-async function seedLayerExpenses(batchId: string, startDate: string, durationDays: number) {
-  const pk = batchPK(FARM_ID, batchId);
-  const months = Math.ceil(durationDays / 30);
-  let count = 0;
-  for (let m = 0; m < months; m++) {
-    const d1 = addDays(startDate, m * 30 + 15);
-    await put({ PK: pk, SK: SK.expense(d1, randomUUID()), batchId, farmId: FARM_ID, date: d1, category: 'medication', amount: 15, description: 'Monthly medication', notes: null, createdBy: OWNER_ID, createdAt: new Date().toISOString(), GSI2PK: farmPK(FARM_ID), GSI2SK: `EXPENSE#${d1}` });
-    const d2 = addDays(startDate, m * 30 + 5);
-    await put({ PK: pk, SK: SK.expense(d2, randomUUID()), batchId, farmId: FARM_ID, date: d2, category: 'equipment', amount: 10, description: 'Bedding', notes: null, createdBy: OWNER_ID, createdAt: new Date().toISOString(), GSI2PK: farmPK(FARM_ID), GSI2SK: `EXPENSE#${d2}` });
-    count += 2;
-  }
-  console.log(`    ✓ ${count} expenses`);
-}
-
-// ─── Home use ────────────────────────────────────────────────────────
 async function seedBroilerHomeUse(batchId: string, startDate: string, count: number) {
   const pk = batchPK(FARM_ID, batchId);
   for (let i = 0; i < count; i++) {
@@ -398,25 +345,7 @@ async function seedBroilerHomeUse(batchId: string, startDate: string, count: num
   console.log(`    ✓ ${count} home use entries`);
 }
 
-async function seedLayerHomeUse(batchId: string, startDate: string, durationDays: number) {
-  const pk = batchPK(FARM_ID, batchId);
-  let count = 0;
-  for (let d = 105; d < durationDays; d += 30) {
-    const date = addDays(startDate, d);
-    await put({
-      PK: pk, SK: SK.homeUse(date, randomUUID()),
-      batchId, farmId: FARM_ID, date, type: 'eggs', quantity: 2,
-      reason: 'family_meal', estimatedPrice: 3.0, marketValue: 6.0,
-      notes: null, createdBy: OWNER_ID, createdAt: new Date().toISOString(),
-      GSI2PK: farmPK(FARM_ID), GSI2SK: `HOMEUSE#${date}`,
-    });
-    count++;
-  }
-  console.log(`    ✓ ${count} home use entries`);
-}
-
-// ─── Mortality details ───────────────────────────────────────────────
-async function seedMortality(batchId: string, startDate: string, durationDays: number, totalDeaths: number) {
+async function seedBroilerMortality(batchId: string, startDate: string, durationDays: number, totalDeaths: number) {
   if (totalDeaths <= 0) return;
   const pk = batchPK(FARM_ID, batchId);
   const causes = ['disease', 'heat_stress', 'cold_stress', 'trampling', 'unknown'] as const;
@@ -439,36 +368,241 @@ async function seedMortality(batchId: string, startDate: string, durationDays: n
   console.log(`    ✓ ${numRecs} mortality records`);
 }
 
-// ─── Orchestrators ───────────────────────────────────────────────────
 async function seedBroiler(startDate: string, birds: number, mortPct: number, homeUse: number, suffix?: string) {
   const batchId = await createBatch({
-    flockType: 'broiler', birdsStocked: birds, startDate,
+    birdsStocked: birds, startDate,
     initialInvestment: 50, chickCost: round2(birds * 1.20),
     name: suffix ? `Broilers-${startDate}-${suffix}` : undefined,
   });
-  await seedDailyEntries(batchId, { flockType: 'broiler', birdsStocked: birds, startDate, durationDays: 56, mortalityPct: mortPct });
+  await seedBroilerDaily(batchId, { birdsStocked: birds, startDate, durationDays: 56, mortalityPct: mortPct });
   await seedBroilerFeed(batchId, startDate);
-  await seedBirdSales(batchId, startDate, birds, mortPct, homeUse);
+  await seedBroilerBirdSales(batchId, startDate, birds, mortPct, homeUse);
   await seedBroilerExpenses(batchId, startDate);
   await seedBroilerHomeUse(batchId, startDate, homeUse);
-  await seedMortality(batchId, startDate, 56, Math.round(birds * mortPct / 100));
+  await seedBroilerMortality(batchId, startDate, 56, Math.round(birds * mortPct / 100));
 }
 
-async function seedLayer(startDate: string, birds: number, mortPct: number, durationDays: number, suffix?: string) {
-  const batchId = await createBatch({
-    flockType: 'layer', birdsStocked: birds, startDate,
-    initialInvestment: 100, chickCost: round2(birds * 2.50),
-    name: suffix ? `Layers-${startDate}-${suffix}` : undefined,
+// ═══════════════════════════════════════════════════════════════════
+// Layer seeding (houses + bird additions + house-scoped records)
+// ═══════════════════════════════════════════════════════════════════
+
+async function createHouse(p: {
+  startDate: string; name?: string; description?: string; isDefault?: boolean;
+}): Promise<string> {
+  const houseId = randomUUID();
+  const now = new Date().toISOString();
+  const name = p.name || `House-${p.startDate}-A`;
+  await put({
+    PK: farmPK(FARM_ID), SK: SK.house(houseId),
+    houseId, farmId: FARM_ID, name,
+    description: p.description ?? null,
+    startDate: p.startDate, isDefault: p.isDefault ?? false,
+    status: 'active',
+    isMolting: false, moltStartDate: null, moltEndDate: null,
+    lightingHoursTarget: null,
+    notes: null,
+    createdAt: now, createdBy: OWNER_ID,
   });
-  await seedDailyEntries(batchId, { flockType: 'layer', birdsStocked: birds, startDate, durationDays, mortalityPct: mortPct });
-  await seedLayerFeed(batchId, startDate, durationDays);
-  await seedEggSales(batchId, startDate, durationDays, birds);
-  await seedLayerExpenses(batchId, startDate, durationDays);
-  await seedLayerHomeUse(batchId, startDate, durationDays);
-  await seedMortality(batchId, startDate, durationDays, Math.round(birds * mortPct / 100));
+  console.log(`  ✓ House: ${name} (${houseId.slice(0, 8)})`);
+  return houseId;
 }
 
-// ─── Main ────────────────────────────────────────────────────────────
+async function seedBirdAddition(houseId: string, p: {
+  date: string; quantity: number; costPerBird: number;
+  ageAtPlacementWeeks: number; supplier?: string;
+}) {
+  const rid = randomUUID();
+  const now = new Date().toISOString();
+  const totalCost = round2(p.quantity * p.costPerBird);
+  await put({
+    PK: housePK(FARM_ID, houseId),
+    SK: SK.birdAddition(p.date, rid),
+    GSI2PK: farmPK(FARM_ID),
+    GSI2SK: GSI2SK_H.birdAddition(p.date, rid),
+    GSI3PK: houseGSI3PK(houseId),
+    GSI3SK: SK.birdAddition(p.date, rid),
+    recordId: rid, houseId, farmId: FARM_ID,
+    date: p.date, quantity: p.quantity,
+    costPerBird: p.costPerBird, totalCost,
+    supplier: p.supplier ?? 'Local Hatchery',
+    ageAtPlacementWeeks: p.ageAtPlacementWeeks,
+    notes: null, createdAt: now, createdBy: OWNER_ID,
+  });
+  console.log(`    ✓ Bird addition: ${p.quantity} @ week ${p.ageAtPlacementWeeks} on ${p.date}`);
+}
+
+async function seedHouseDaily(houseId: string, p: {
+  startDate: string; durationDays: number;
+  initialQuantity: number; mortalityPct: number;
+  layStartDay: number;  // day offset when laying starts (relative to startDate)
+}) {
+  const pk = housePK(FARM_ID, houseId);
+  const totalDeaths = Math.round(p.initialQuantity * p.mortalityPct / 100);
+  const mort = distributeMortality(totalDeaths, p.durationDays);
+  let alive = p.initialQuantity;
+  let count = 0;
+
+  // Generate daily entries every 2 days to keep record count manageable
+  for (let d = 0; d < p.durationDays; d += 2) {
+    const date = addDays(p.startDate, d);
+    const deathsToday = mort[d] + (mort[d + 1] || 0);
+    alive -= deathsToday;
+    if (alive < 0) alive = 0;
+
+    const feedKg = vary(alive * 0.11, 8);
+    const waterL = vary(feedKg * 2, 10);
+    const isLaying = d >= p.layStartDay;
+    const eggsCollected = isLaying && alive > 0 ? Math.round(vary(alive * 0.85, 6)) : 0;
+    const eggsBroken = isLaying ? randInt(0, 2) : 0;
+
+    await put({
+      PK: pk, SK: SK.daily(date),
+      GSI2PK: farmPK(FARM_ID), GSI2SK: GSI2SK_H.daily(date),
+      GSI3PK: houseGSI3PK(houseId), GSI3SK: SK.daily(date),
+      houseId, farmId: FARM_ID, date,
+      eggsCollected, eggsBroken,
+      feedKg: round2(feedKg), waterL: round2(waterL),
+      mortalityCount: deathsToday,
+      lightingHours: isLaying ? 16 : null,
+      notes: null,
+      createdBy: OWNER_ID, updatedAt: new Date().toISOString(),
+    });
+    count++;
+  }
+  console.log(`    ✓ ${count} daily entries`);
+}
+
+async function seedHouseEggSales(houseId: string, startDate: string, durationDays: number, initialQuantity: number, layStartDay: number) {
+  const pk = housePK(FARM_ID, houseId);
+  let count = 0;
+  for (let d = layStartDay; d < durationDays; d += 7) {
+    const eggs = Math.round(vary(initialQuantity * 0.85 * 7, 8));
+    const crates = round2(eggs / 30);
+    if (crates <= 0) continue;
+    const date = addDays(startDate, d);
+    const rid = randomUUID();
+    await put({
+      PK: pk, SK: SK.eggSale(date, rid),
+      GSI2PK: farmPK(FARM_ID), GSI2SK: GSI2SK_H.eggSale(date, rid),
+      GSI3PK: houseGSI3PK(houseId), GSI3SK: SK.eggSale(date, rid),
+      recordId: rid, houseId, farmId: FARM_ID, date,
+      buyerName: pick(['Egg Trader', 'Market Vendor', 'Restaurant Supply']),
+      cratesSold: crates, pricePerCrate: 3.0, totalRevenue: round2(crates * 3),
+      paymentMethod: pick(['cash', 'mobile_money']), notes: null,
+      createdBy: OWNER_ID, createdAt: new Date().toISOString(),
+    });
+    count++;
+  }
+  console.log(`    ✓ ${count} egg sales`);
+}
+
+async function seedHouseFeed(houseId: string, startDate: string, durationDays: number) {
+  const pk = housePK(FARM_ID, houseId);
+  const months = Math.ceil(durationDays / 30);
+  let count = 0;
+  for (let m = 0; m < months; m++) {
+    for (let i = 0; i < 6; i++) {  // ~6 bags per month
+      const dayOff = m * 30 + i * 5;
+      if (dayOff >= durationDays) break;
+      const date = addDays(startDate, dayOff);
+      const rid = randomUUID();
+      await put({
+        PK: pk, SK: SK.feed(date, rid),
+        GSI2PK: farmPK(FARM_ID), GSI2SK: GSI2SK_H.feed(date, rid),
+        GSI3PK: houseGSI3PK(houseId), GSI3SK: SK.feed(date, rid),
+        recordId: rid, houseId, farmId: FARM_ID, date,
+        feedType: 'layer_mash',
+        quantityKg: 50, unitPrice: 0.56, totalCost: 28,
+        supplier: 'Local Feed Mill', notes: null,
+        createdBy: OWNER_ID, createdAt: new Date().toISOString(),
+      });
+      count++;
+    }
+  }
+  console.log(`    ✓ ${count} feed purchases`);
+}
+
+async function seedHouseExpenses(houseId: string, startDate: string, durationDays: number) {
+  const pk = housePK(FARM_ID, houseId);
+  const months = Math.ceil(durationDays / 30);
+  let count = 0;
+  for (let m = 0; m < months; m++) {
+    const d1 = addDays(startDate, m * 30 + 15);
+    const rid1 = randomUUID();
+    await put({
+      PK: pk, SK: SK.expense(d1, rid1),
+      GSI2PK: farmPK(FARM_ID), GSI2SK: GSI2SK_H.expense(d1, rid1),
+      GSI3PK: houseGSI3PK(houseId), GSI3SK: SK.expense(d1, rid1),
+      recordId: rid1, houseId, farmId: FARM_ID, date: d1,
+      category: 'medication', amount: 15, description: 'Monthly medication',
+      notes: null, createdBy: OWNER_ID, createdAt: new Date().toISOString(),
+    });
+    const d2 = addDays(startDate, m * 30 + 5);
+    const rid2 = randomUUID();
+    await put({
+      PK: pk, SK: SK.expense(d2, rid2),
+      GSI2PK: farmPK(FARM_ID), GSI2SK: GSI2SK_H.expense(d2, rid2),
+      GSI3PK: houseGSI3PK(houseId), GSI3SK: SK.expense(d2, rid2),
+      recordId: rid2, houseId, farmId: FARM_ID, date: d2,
+      category: 'equipment', amount: 10, description: 'Bedding',
+      notes: null, createdBy: OWNER_ID, createdAt: new Date().toISOString(),
+    });
+    count += 2;
+  }
+  console.log(`    ✓ ${count} expenses`);
+}
+
+async function seedHouseHomeUse(houseId: string, startDate: string, durationDays: number, layStartDay: number) {
+  const pk = housePK(FARM_ID, houseId);
+  let count = 0;
+  for (let d = layStartDay + 15; d < durationDays; d += 30) {
+    const date = addDays(startDate, d);
+    const rid = randomUUID();
+    await put({
+      PK: pk, SK: SK.homeUse(date, rid),
+      GSI2PK: farmPK(FARM_ID), GSI2SK: GSI2SK_H.homeUse(date, rid),
+      GSI3PK: houseGSI3PK(houseId), GSI3SK: SK.homeUse(date, rid),
+      recordId: rid, houseId, farmId: FARM_ID, date,
+      type: 'eggs', quantity: 2, reason: 'family_meal',
+      estimatedPrice: 3.0, marketValue: 6.0,
+      notes: null, createdBy: OWNER_ID, createdAt: new Date().toISOString(),
+    });
+    count++;
+  }
+  console.log(`    ✓ ${count} home use entries`);
+}
+
+async function seedLayerHouse(p: {
+  startDate: string; birds: number; durationDays: number;
+  mortalityPct: number; ageAtPlacementWeeks: number;
+  name?: string; isDefault?: boolean;
+}) {
+  const houseId = await createHouse({
+    startDate: p.startDate, name: p.name, isDefault: p.isDefault,
+    description: 'Layer house for egg production',
+  });
+  // Initial bird addition
+  await seedBirdAddition(houseId, {
+    date: p.startDate, quantity: p.birds,
+    costPerBird: 2.50, ageAtPlacementWeeks: p.ageAtPlacementWeeks,
+  });
+  // Laying typically starts ~18 weeks of age; from placement that's (18 - ageAtPlacementWeeks) * 7 days
+  const layStartDay = Math.max(0, (18 - p.ageAtPlacementWeeks) * 7);
+  await seedHouseDaily(houseId, {
+    startDate: p.startDate, durationDays: p.durationDays,
+    initialQuantity: p.birds, mortalityPct: p.mortalityPct, layStartDay,
+  });
+  await seedHouseFeed(houseId, p.startDate, p.durationDays);
+  await seedHouseEggSales(houseId, p.startDate, p.durationDays, p.birds, layStartDay);
+  await seedHouseExpenses(houseId, p.startDate, p.durationDays);
+  await seedHouseHomeUse(houseId, p.startDate, p.durationDays, layStartDay);
+  return houseId;
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// Main
+// ═══════════════════════════════════════════════════════════════════
+
 async function main() {
   console.log('🐔 Poultry Farm Tracker — Seed Data (IAM Auth)');
   console.log(`Table: ${TABLE_NAME} | Farm: ${FARM_ID} | Base: ${BASE_DATE}\n`);
@@ -485,12 +619,18 @@ async function main() {
     await seedBroiler(addMonths(BASE_DATE, 2 + i), 100, 5, 1, 'A');
   }
 
-  // Phase 3: Add Layers (Months 6-9)
+  // Phase 3: Add Layer House (Months 6-9)
   console.log('\n═══ PHASE 3: Layers + Broilers ═══');
   for (let i = 0; i < 4; i++) {
     await seedBroiler(addMonths(BASE_DATE, 5 + i), 100, 5, 1, 'A');
   }
-  await seedLayer(addMonths(BASE_DATE, 5), 150, 3, 210, 'A');
+  // First layer house: 150 point-of-lay pullets (16 weeks old), runs ~7 months
+  await seedLayerHouse({
+    startDate: addMonths(BASE_DATE, 5),
+    birds: 150, durationDays: 210, mortalityPct: 3,
+    ageAtPlacementWeeks: 16,
+    name: 'Main Layer House', isDefault: true,
+  });
 
   // Phase 4: Combined (Months 10-12)
   console.log('\n═══ PHASE 4: Combined ═══');
@@ -508,9 +648,15 @@ async function main() {
       await seedBroiler(start, birds, 4, 1, String.fromCharCode(65 + b));
     }
   }
-  await seedLayer(addMonths(BASE_DATE, 12), 200, 3, 365, 'A');
+  // Second (larger) layer house kicks off Year 2
+  await seedLayerHouse({
+    startDate: addMonths(BASE_DATE, 12),
+    birds: 200, durationDays: 365, mortalityPct: 3,
+    ageAtPlacementWeeks: 16,
+    name: 'Expansion Layer House',
+  });
 
   console.log('\n🎉 Seed complete!');
 }
 
-main().catch(e => { console.error('❌ Failed:', e); process.exit(1); });
+main().catch((e) => { console.error('❌ Failed:', e); process.exit(1); });
