@@ -52,8 +52,8 @@ jobs:
           role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
       - run: npm ci
-      - name: CDK deploy API stack
-        run: npx cdk deploy PoultryDevApiStack --context env=${{ env.CDK_ENV }} --require-approval never
+      - name: CDK deploy all stacks
+        run: npx cdk deploy --all --context env=${{ env.CDK_ENV }} --require-approval never
 
   deploy-frontend:
     needs: test
