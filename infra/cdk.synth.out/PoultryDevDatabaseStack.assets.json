@@ -1,0 +1,21 @@
+{
+  "version": "52.0.0",
+  "files": {
+    "d4a9f250173e61db1603ee184901b7362dfeb811bf7366e6cc09efdb2e951444": {
+      "displayName": "PoultryDevDatabaseStack Template",
+      "source": {
+        "path": "PoultryDevDatabaseStack.template.json",
+        "packaging": "file"
+      },
+      "destinations": {
+        "YOUR_AWS_ACCOUNT_ID-eu-west-1-9a1cb434": {
+          "bucketName": "cdk-hnb659fds-assets-YOUR_AWS_ACCOUNT_ID-eu-west-1",
+          "objectKey": "d4a9f250173e61db1603ee184901b7362dfeb811bf7366e6cc09efdb2e951444.json",
+          "region": "eu-west-1",
+          "assumeRoleArn": "arn:${AWS::Partition}:iam::YOUR_AWS_ACCOUNT_ID:role/cdk-hnb659fds-file-publishing-role-YOUR_AWS_ACCOUNT_ID-eu-west-1"
+        }
+      }
+    }
+  },
+  "dockerImages": {}
+}
