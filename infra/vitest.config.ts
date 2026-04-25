@@ -4,8 +4,8 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'node',
-    include: ['**/*.test.ts'],
-    exclude: ['tests/puppeteer/**', '**/node_modules/**'],
+    include: ['lambda/**/*.test.ts'],
+    exclude: ['**/node_modules/**'],
     coverage: {
       provider: 'v8',
       include: ['lambda/**/*.ts'],
