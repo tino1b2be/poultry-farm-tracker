@@ -139,6 +139,12 @@ export default function LoginPage() {
         </button>
       </form>
 
+      <p style={{ textAlign: 'center', marginTop: '1rem', fontSize: '0.9rem' }}>
+        <Link to="/forgot-password" style={{ color: '#4CAF50' }}>
+          Forgot password?
+        </Link>
+      </p>
+
       <p style={{ textAlign: 'center', marginTop: '1.5rem', fontSize: '0.9rem' }}>
         Don't have an account?{' '}
         <Link to="/signup" style={{ color: '#4CAF50' }}>

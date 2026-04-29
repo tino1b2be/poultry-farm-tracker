@@ -14,6 +14,8 @@ import VerifyEmailPage from './pages/VerifyEmailPage';
 import FarmChoicePage from './pages/FarmChoicePage';
 
 // Lazy-loaded routes for bundle splitting
+const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage'));
+const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage'));
 const FarmOnboardingWizard = lazy(() => import('./pages/FarmOnboardingWizard'));
 const JoinFarmPage = lazy(() => import('./pages/JoinFarmPage'));
 const DailyEntryPage = lazy(() => import('./pages/DailyEntryPage'));
@@ -123,6 +125,8 @@ function AppRoutes() {
         <Route path="/login" element={<PublicRoute><LoginPage /></PublicRoute>} />
         <Route path="/signup" element={<PublicRoute><SignupPage /></PublicRoute>} />
         <Route path="/verify" element={<VerifyEmailPage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
 
         {/* Authenticated but no farm yet */}
         <Route path="/choose" element={<PrivateRoute><FarmChoicePage /></PrivateRoute>} />

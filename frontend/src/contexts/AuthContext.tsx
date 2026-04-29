@@ -28,6 +28,8 @@ interface AuthContextValue {
   confirmSignUp: (email: string, code: string) => Promise<void>;
   signIn: (email: string, password: string) => Promise<void>;
   signOut: () => void;
+  forgotPassword: (email: string) => Promise<void>;
+  confirmPassword: (email: string, code: string, newPassword: string) => Promise<void>;
   getSession: () => Promise<CognitoUserSession | null>;
   getIdToken: () => Promise<string | null>;
   setFarm: (farm: UserFarm | null) => void;
@@ -186,6 +188,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setFarm(null);
   }, []);
 
+  const forgotPassword = useCallback(
+    (email: string): Promise<void> => {
+      const cognitoUser = new CognitoUser({
+        Username: email,
+        Pool: userPool,
+      });
+      return new Promise((resolve, reject) => {
+        cognitoUser.forgotPassword({
+          onSuccess: () => resolve(),
+          onFailure: (err) => reject(err),
+        });
+      });
+    },
+    [],
+  );
+
+  const confirmPassword = useCallback(
+    (email: string, code: string, newPassword: string): Promise<void> => {
+      const cognitoUser = new CognitoUser({
+        Username: email,
+        Pool: userPool,
+      });
+      return new Promise((resolve, reject) => {
+        cognitoUser.confirmPassword(code, newPassword, {
+          onSuccess: () => resolve(),
+          onFailure: (err) => reject(err),
+        });
+      });
+    },
+    [],
+  );
+
   return (
     <AuthContext.Provider
       value={{
@@ -196,6 +230,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         confirmSignUp,
         signIn,
         signOut,
+        forgotPassword,
+        confirmPassword,
         getSession,
         getIdToken,
         setFarm,
