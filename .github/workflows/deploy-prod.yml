@@ -67,6 +67,10 @@ jobs:
         run: npx tsc -b --noEmit
       - name: Build check
         run: npm run build
+        env:
+          VITE_API_BASE_URL: https://api-poultry.example.com
+          VITE_COGNITO_USER_POOL_ID: placeholder
+          VITE_COGNITO_CLIENT_ID: placeholder
 
   # ── Step 3: deploy — backend and frontend in parallel ───────────
   deploy-backend:
@@ -115,6 +119,10 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
       - run: npm ci
       - run: npm run build
+        env:
+          VITE_API_BASE_URL: https://api-poultry.example.com
+          VITE_COGNITO_USER_POOL_ID: ${{ vars.PROD_COGNITO_USER_POOL_ID }}
+          VITE_COGNITO_CLIENT_ID: ${{ vars.PROD_COGNITO_CLIENT_ID }}
       - name: Deploy to S3
         run: aws s3 sync dist/ s3://${{ vars.PROD_S3_BUCKET }}/ --delete
       - name: Invalidate CloudFront
