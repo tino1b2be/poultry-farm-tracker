@@ -6,6 +6,7 @@ export default function SignupPage() {
   const { signUp } = useAuth();
   const navigate = useNavigate();
 
+  const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -27,11 +28,10 @@ export default function SignupPage() {
 
     setSubmitting(true);
     try {
-      await signUp(email, password);
-      // Redirect to verification page with email in state
+      await signUp(email, password, name.trim() || undefined);
       navigate('/verify', { state: { email } });
-    } catch (err: any) {
-      const msg = err?.message || 'Signup failed. Please try again.';
+    } catch (err: unknown) {
+      const msg = (err as { message?: string })?.message || 'Signup failed. Please try again.';
       setError(msg);
     } finally {
       setSubmitting(false);
@@ -65,6 +65,29 @@ export default function SignupPage() {
       )}
 
       <form onSubmit={handleSubmit}>
+        <div style={{ marginBottom: '1rem' }}>
+          <label htmlFor="name" style={{ display: 'block', marginBottom: 4 }}>
+            Your Name
+          </label>
+          <input
+            id="name"
+            type="text"
+            autoComplete="name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="e.g. Tendai Moyo"
+            style={{
+              width: '100%',
+              padding: '0.75rem',
+              fontSize: '1rem',
+              borderRadius: 8,
+              border: '1px solid #ccc',
+              boxSizing: 'border-box',
+              minHeight: 44,
+            }}
+          />
+        </div>
+
         <div style={{ marginBottom: '1rem' }}>
           <label htmlFor="email" style={{ display: 'block', marginBottom: 4 }}>
             Email

@@ -66,9 +66,12 @@ async function handleGetFarmDashboard(
     return badRequest('INVALID_DATE_RANGE', 'startDate must not be after endDate');
   }
 
-  // Query all batches for the farm, then filter to active
+  // Query all batches for the farm
   const allBatches = await query(farmPK(farmId), 'BATCH#');
   const activeBatches = allBatches.filter((b) => b.status === 'active');
+  // Include all batches (active + archived) for financial aggregation so expenses
+  // on archived batches are not silently excluded from farm totals
+  const allActiveBatchesForFinancials = allBatches;
 
   // Query all houses for the farm, then filter to active
   const allHouses = await query(farmPK(farmId), 'HOUSE#');
@@ -114,7 +117,7 @@ async function handleGetFarmDashboard(
       },
     });
 
-  if (activeBatches.length === 0 && activeHouses.length === 0) {
+  if (allActiveBatchesForFinancials.length === 0 && activeHouses.length === 0) {
     return zeroResponse();
   }
 
@@ -125,10 +128,12 @@ async function handleGetFarmDashboard(
     return true;
   };
 
-  // For each active batch, query all record types in parallel
-  const batchDataPromises = activeBatches.map(async (batch) => {
+  // For each batch (active + archived), query financial records for aggregation
+  // Live bird counts only come from active batches
+  const batchDataPromises = allActiveBatchesForFinancials.map(async (batch) => {
     const bId = batch.batchId as string;
     const pk = batchPK(farmId, bId);
+    const isActive = (batch.status as string) === 'active';
 
     const [dailyEntries, feedPurchases, birdSales, eggSales, expenses, homeUseRecords] =
       await Promise.all([
@@ -154,7 +159,8 @@ async function handleGetFarmDashboard(
 
     // Core metrics for this batch
     const totalMortality = filteredDaily.reduce((s, e) => s + ((e.mortalityCount as number) ?? 0), 0);
-    const liveBirdCount = calculateLiveBirdCount(birdsStocked, totalMortality);
+    // Only count live birds for active batches
+    const liveBirdCount = isActive ? calculateLiveBirdCount(birdsStocked, totalMortality) : 0;
     const totalFeedKg = filteredDaily.reduce((s, e) => s + ((e.feedKg as number) ?? 0), 0);
     const totalWaterL = filteredDaily.reduce((s, e) => s + ((e.waterL as number) ?? 0), 0);
     const totalBirdsSold = filteredBirdSales.reduce((s, e) => s + ((e.quantitySold as number) ?? 0), 0);
@@ -459,10 +465,59 @@ async function handleGetFarmDashboard(
         revenue: round2(layerRevenue),
         costs: round2(layerCosts),
         profitOrLoss: round2(layerPnl),
+  // ── Upcoming laying alerts from active houses ────────────────────
+  const LAYING_AGE_WEEKS_FARM = 20;
+  const farmAlerts: Array<{ type: string; houseId: string; houseName: string; message: string }> = [];
+  const todayFarm = new Date().toISOString().slice(0, 10);
+
+  for (const house of activeHouses) {
+    const hId = house.houseId as string;
+    const pk = housePK(farmId, hId);
+    const additions = await query(pk, 'BIRDADD#');
+    for (const addition of additions) {
+      const placementDate = addition.date as string;
+      const ageAtPlacement = (addition.ageAtPlacementWeeks as number) ?? 0;
+      const qty = (addition.quantity as number) ?? 0;
+      if (qty === 0) continue;
+      const weeksElapsed = Math.floor(
+        (new Date(todayFarm + 'T00:00:00Z').getTime() - new Date(placementDate + 'T00:00:00Z').getTime())
+        / (1000 * 60 * 60 * 24 * 7)
+      );
+      const currentAgeWeeks = ageAtPlacement + weeksElapsed;
+      const weeksUntilLaying = LAYING_AGE_WEEKS_FARM - currentAgeWeeks;
+      if (weeksUntilLaying > 0 && weeksUntilLaying <= 4) {
+        farmAlerts.push({
+          type: 'flock_approaching_lay',
+          houseId: hId,
+          houseName: house.name as string,
+          message: `${qty} pullets in "${house.name}" expected to start laying in ~${Math.round(weeksUntilLaying * 7)} days`,
+        });
+      }
+    }
+  }
+
+  return success({
+    activeBatchCount: activeBatches.length,
+    activeHouseCount: activeHouses.length,
+    core,
+    financial,
+    breakdown: {
+      broilers: {
+        liveBirds: broilerLive,
+        revenue: round2(broilerRevenue),
+        costs: round2(broilerCosts),
+        profitOrLoss: round2(broilerPnl),
+      },
+      layers: {
+        liveBirds: layerLive,
+        revenue: round2(layerRevenue),
+        costs: round2(layerCosts),
+        profitOrLoss: round2(layerPnl),
       },
     },
     profitAllocation,
     trends,
+    alerts: farmAlerts,
   });
 }
 
@@ -874,18 +929,100 @@ async function handleGetHouseDashboard(
     eggs: (d.eggsCollected as number) ?? 0,
   }));
 
+  // ── Hen-day production KPI ────────────────────────────────────────
+  // Distinguish producing birds (ageAtPlacement >= 18 weeks, now >= 20 weeks old)
+  // from pre-lay pullets (placed at 18 weeks but not yet 20 weeks old)
+  const LAYING_AGE_WEEKS = 20;
+  const producingBirds = additions.reduce((sum, a) => {
+    const placementDate = a.date as string;
+    const ageAtPlacement = (a.ageAtPlacementWeeks as number) ?? 0;
+    const qty = (a.quantity as number) ?? 0;
+    // Compute current age of this cohort
+    const weeksElapsed = Math.floor(
+      (new Date(today + 'T00:00:00Z').getTime() - new Date(placementDate + 'T00:00:00Z').getTime())
+      / (1000 * 60 * 60 * 24 * 7)
+    );
+    const currentAgeWeeks = ageAtPlacement + weeksElapsed;
+    return currentAgeWeeks >= LAYING_AGE_WEEKS ? sum + qty : sum;
+  }, 0);
+
+  // Mortality reduces producing birds proportionally (simplified: deduct from total)
+  const producingBirdsAlive = Math.max(0, producingBirds - totalMortality);
+
+  // Hen-day production = eggs collected / producing birds alive (last 7 days for recency)
+  const last7DaysEntries = sortedDaily.filter((d) => (d.date as string) >= startOfWeek);
+  const last7DaysEggs = last7DaysEntries.reduce((s, d) => s + ((d.eggsCollected as number) ?? 0), 0);
+  const henDayProduction = producingBirdsAlive > 0 && last7DaysEntries.length > 0
+    ? round2((last7DaysEggs / (producingBirdsAlive * last7DaysEntries.length)) * 100)
+    : null;
+
+  // ── "New flock laying in X days" alert ───────────────────────────
+  const alerts: Array<{ type: string; message: string }> = [];
+
+  // High mortality alert (>5% in last 7 days)
+  const last7Mortality = last7DaysEntries.reduce((s, d) => s + ((d.mortalityCount as number) ?? 0), 0);
+  if (totalAdditions > 0 && (last7Mortality / totalAdditions) * 100 > 5) {
+    alerts.push({
+      type: 'high_mortality',
+      message: `7-day mortality rate is ${round2((last7Mortality / totalAdditions) * 100)}%, exceeding the 5% threshold`,
+    });
+  }
+
+  // Pre-lay cohort approaching laying age
+  for (const addition of additions) {
+    const placementDate = addition.date as string;
+    const ageAtPlacement = (addition.ageAtPlacementWeeks as number) ?? 0;
+    const qty = (addition.quantity as number) ?? 0;
+    if (qty === 0) continue;
+    const weeksElapsed = Math.floor(
+      (new Date(today + 'T00:00:00Z').getTime() - new Date(placementDate + 'T00:00:00Z').getTime())
+      / (1000 * 60 * 60 * 24 * 7)
+    );
+    const currentAgeWeeks = ageAtPlacement + weeksElapsed;
+    const weeksUntilLaying = LAYING_AGE_WEEKS - currentAgeWeeks;
+    if (weeksUntilLaying > 0 && weeksUntilLaying <= 4) {
+      const daysUntilLaying = Math.max(0, (LAYING_AGE_WEEKS - currentAgeWeeks) * 7 - (
+        (new Date(today + 'T00:00:00Z').getTime() - new Date(placementDate + 'T00:00:00Z').getTime())
+        % (1000 * 60 * 60 * 24 * 7)
+      ) / (1000 * 60 * 60 * 24));
+      alerts.push({
+        type: 'flock_approaching_lay',
+        message: `${qty} pullets (placed ${placementDate}) expected to start laying in ~${Math.round(weeksUntilLaying * 7)} days`,
+      });
+    }
+  }
+
+  // Low hen-day production alert (<70%)
+  if (henDayProduction !== null && henDayProduction < 70) {
+    alerts.push({
+      type: 'low_production',
+      message: `Hen-day production is ${henDayProduction}% over the last 7 days — below the 70% threshold`,
+    });
+  }
+
+  // Molting status
+  const isMolting = (house.isMolting as boolean) ?? false;
+  const moltStartDate = (house.moltStartDate as string) ?? null;
+  const moltEndDate = (house.moltEndDate as string) ?? null;
+
   return success({
     houseId,
     farmId,
     name: house.name,
     isDefault: house.isDefault ?? false,
+    isMolting,
+    moltStartDate,
+    moltEndDate,
     core: {
       liveBirdCount,
+      producingBirds: producingBirdsAlive,
+      preLayBirds: Math.max(0, liveBirdCount - producingBirdsAlive),
       weightedAverageFlockAgeWeeks: weightedAverageFlockAgeWeeks !== null
         ? round2(weightedAverageFlockAgeWeeks)
         : null,
       totalMortality,
       mortalityRate: mortalityRate !== null ? round2(mortalityRate) : null,
+      henDayProduction,
       totalEggsCollected,
       totalFeedKg: {
         today: round2(totalFeedKg.today),
@@ -907,5 +1044,6 @@ async function handleGetHouseDashboard(
     trends: {
       eggProduction: eggProductionTrend,
     },
+    alerts,
   });
 }
