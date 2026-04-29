@@ -84,6 +84,7 @@ jobs:
 
   seed-data:
     needs: [deploy-backend]
+    if: vars.SEED_DATA == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
