@@ -7,6 +7,7 @@ import ChartPanel from './ChartPanel';
 
 export interface FarmDashboardData {
   activeBatchCount: number;
+  activeHouseCount?: number;
   core: {
     totalLiveBirds: number;
     totalMortality: number;
@@ -20,6 +21,10 @@ export interface FarmDashboardData {
     totalCosts: number;
     totalProfitOrLoss: number;
     totalHomeUseMarketValue: number;
+  };
+  breakdown?: {
+    broilers: { liveBirds: number; revenue: number; costs: number; profitOrLoss: number };
+    layers: { liveBirds: number; revenue: number; costs: number; profitOrLoss: number };
   };
   financial: {
     totalInvestment: number;
@@ -125,7 +130,47 @@ export default function FarmDashboardView() {
 
       {loading && <div style={{ textAlign: 'center', color: '#666', padding: '0.5rem 0' }}>Updating…</div>}
 
-      {sectionTitle('Core Metrics')}
+      {/* ── Broiler / Layer breakdown ── */}
+      {data.breakdown && (data.breakdown.broilers.liveBirds > 0 || data.breakdown.layers.liveBirds > 0) && (
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', marginBottom: '0.75rem' }}>
+          {data.breakdown.broilers.liveBirds > 0 && (
+            <div style={{ background: '#fff8e1', border: '1px solid #ffe082', borderRadius: 10, padding: '0.75rem' }}>
+              <div style={{ fontSize: '0.85rem', fontWeight: 700, marginBottom: '0.5rem', color: '#e65100' }}>
+                🐔 Broilers
+              </div>
+              <div style={{ fontSize: '0.75rem', color: '#888', marginBottom: 2 }}>Live Birds</div>
+              <div style={{ fontSize: '1.1rem', fontWeight: 700, marginBottom: '0.4rem' }}>{data.breakdown.broilers.liveBirds}</div>
+              <div style={{ fontSize: '0.75rem', color: '#888', marginBottom: 2 }}>Revenue</div>
+              <div style={{ fontSize: '1rem', fontWeight: 600, marginBottom: '0.4rem' }}>{fmt(data.breakdown.broilers.revenue)}</div>
+              <div style={{ fontSize: '0.75rem', color: '#888', marginBottom: 2 }}>Costs</div>
+              <div style={{ fontSize: '1rem', fontWeight: 600, marginBottom: '0.4rem' }}>{fmt(data.breakdown.broilers.costs)}</div>
+              <div style={{ fontSize: '0.75rem', color: '#888', marginBottom: 2 }}>Profit / Loss</div>
+              <div style={{ fontSize: '1rem', fontWeight: 700, color: data.breakdown.broilers.profitOrLoss >= 0 ? '#4caf50' : '#d32f2f' }}>
+                {fmt(data.breakdown.broilers.profitOrLoss)}
+              </div>
+            </div>
+          )}
+          {data.breakdown.layers.liveBirds > 0 && (
+            <div style={{ background: '#f3e5f5', border: '1px solid #ce93d8', borderRadius: 10, padding: '0.75rem' }}>
+              <div style={{ fontSize: '0.85rem', fontWeight: 700, marginBottom: '0.5rem', color: '#6a1b9a' }}>
+                🥚 Layers
+              </div>
+              <div style={{ fontSize: '0.75rem', color: '#888', marginBottom: 2 }}>Live Birds</div>
+              <div style={{ fontSize: '1.1rem', fontWeight: 700, marginBottom: '0.4rem' }}>{data.breakdown.layers.liveBirds}</div>
+              <div style={{ fontSize: '0.75rem', color: '#888', marginBottom: 2 }}>Revenue</div>
+              <div style={{ fontSize: '1rem', fontWeight: 600, marginBottom: '0.4rem' }}>{fmt(data.breakdown.layers.revenue)}</div>
+              <div style={{ fontSize: '0.75rem', color: '#888', marginBottom: 2 }}>Costs</div>
+              <div style={{ fontSize: '1rem', fontWeight: 600, marginBottom: '0.4rem' }}>{fmt(data.breakdown.layers.costs)}</div>
+              <div style={{ fontSize: '0.75rem', color: '#888', marginBottom: 2 }}>Profit / Loss</div>
+              <div style={{ fontSize: '1rem', fontWeight: 700, color: data.breakdown.layers.profitOrLoss >= 0 ? '#4caf50' : '#d32f2f' }}>
+                {fmt(data.breakdown.layers.profitOrLoss)}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {sectionTitle('Farm Totals')}
       <div style={gridStyle}>
         <MetricCard label="Live Birds" value={data.core.totalLiveBirds} />
         <MetricCard label="Mortality" value={data.core.totalMortality} />
