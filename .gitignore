@@ -37,3 +37,6 @@ lambda/**/*.d.ts
 # Logs
 *.log
 npm-debug.log*
+
+# Playwright MCP
+.playwright-mcp/
