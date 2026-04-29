@@ -1,6 +1,5 @@
 import { useState, useEffect } from 'react';
 import { useBatch } from '../contexts/BatchContext';
-import { useAuth } from '../contexts/AuthContext';
 import { apiClient } from '../api/client';
 import ViewToggle from '../components/dashboard/ViewToggle';
 import FarmDashboardView from '../components/dashboard/FarmDashboardView';
@@ -83,7 +82,6 @@ const fmt = (v: number | null | undefined, decimals = 2): string | null => {
 
 export default function DashboardPage() {
   const { activeBatch, loading: batchLoading } = useBatch();
-  const { signOut } = useAuth();
   const [activeView, setActiveView] = useState<'farm' | 'batch'>(getInitialView);
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(false);
@@ -133,15 +131,8 @@ export default function DashboardPage() {
 
   return (
     <div style={{ padding: '1rem', paddingBottom: '5rem' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+      <div style={{ marginBottom: '0.75rem' }}>
         <h1 style={{ fontSize: '1.25rem', margin: 0 }}>📊 Dashboard</h1>
-        <button
-          onClick={signOut}
-          aria-label="Sign Out"
-          style={{ minHeight: 44, padding: '0.4rem 0.75rem', border: '1px solid #ccc', borderRadius: 8, background: '#fff', cursor: 'pointer', fontSize: '0.85rem' }}
-        >
-          Sign Out
-        </button>
       </div>
 
       <ViewToggle activeView={activeView} onViewChange={handleViewChange} />
