@@ -61,7 +61,9 @@ export default function MenuPage() {
   const role = (farm?.role ?? 'viewer') as 'owner' | 'operator' | 'viewer';
 
   const hasBroilers = batches.some((b) => b.flockType === 'broiler' && b.status === 'active');
-  const hasLayers = batches.some((b) => b.flockType === 'layer' && b.status === 'active');
+  // Houses are always shown — a farmer should always be able to navigate to their houses
+  // regardless of whether they have active layer batches
+  const hasLayers = true;
 
   const isVisible = (item: MenuItem): boolean => {
     if (!item.roles.includes(role)) return false;

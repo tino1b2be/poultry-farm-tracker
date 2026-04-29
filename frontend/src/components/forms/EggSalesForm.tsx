@@ -125,6 +125,7 @@ export default function EggSalesForm() {
           </div>
         )}
 
+        {/* Always show house selector when multiple houses exist */}
         {activeHouses.length > 1 && (
           <div style={fieldGroup}>
             <label htmlFor="es-house" style={labelStyle}>House</label>

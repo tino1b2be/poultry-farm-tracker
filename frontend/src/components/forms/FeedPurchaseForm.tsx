@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useBatch } from '../../contexts/BatchContext';
+import { useHouse } from '../../contexts/HouseContext';
 import { apiClient } from '../../api/client';
 
 function toYMD(d: Date): string {
@@ -33,6 +34,11 @@ const fieldGroup: React.CSSProperties = {
 
 export default function FeedPurchaseForm() {
   const { activeBatch } = useBatch();
+  const { houses, activeHouse, setActiveHouse } = useHouse();
+  const activeHouses = houses.filter((h) => h.status === 'active');
+
+  // Context: 'batch' or 'house'
+  const [context, setContext] = useState<'batch' | 'house'>('batch');
   const [date, setDate] = useState(toYMD(new Date()));
   const [feedType, setFeedType] = useState('');
   const [quantityKg, setQuantityKg] = useState('');
@@ -61,27 +67,29 @@ export default function FeedPurchaseForm() {
   };
 
   const handleSave = async () => {
-    if (!activeBatch) return;
+    if (context === 'batch' && !activeBatch) return;
+    if (context === 'house' && !activeHouse) return;
     if (!validate()) return;
 
     setSaving(true);
     setError('');
     setSuccessMsg('');
 
+    const body = {
+      date,
+      feedType: feedType || null,
+      quantityKg: parseFloat(quantityKg),
+      unitPrice: parseFloat(unitPrice),
+      supplier: supplier || null,
+      notes: notes || null,
+    };
+
     try {
-      await apiClient(`/batches/${activeBatch.batchId}/feed`, {
-        method: 'POST',
-        body: {
-          date,
-          feedType: feedType || null,
-          quantityKg: parseFloat(quantityKg),
-          unitPrice: parseFloat(unitPrice),
-          supplier: supplier || null,
-          notes: notes || null,
-        },
-      });
+      const endpoint = context === 'house'
+        ? `/houses/${activeHouse!.houseId}/feed`
+        : `/batches/${activeBatch!.batchId}/feed`;
+      await apiClient(endpoint, { method: 'POST', body });
       setSuccessMsg('Feed purchase saved!');
-      // Reset form
       setFeedType('');
       setQuantityKg('');
       setUnitPrice('');
@@ -96,7 +104,8 @@ export default function FeedPurchaseForm() {
     }
   };
 
-  if (!activeBatch) {
+  const noBatchOrHouse = context === 'batch' ? !activeBatch : !activeHouse;
+  if (noBatchOrHouse && context === 'batch') {
     return (
       <div style={{ padding: '2rem 1rem', textAlign: 'center' }}>
         <p style={{ color: '#666', fontSize: '1rem' }}>No active batch. Please create a batch first.</p>
@@ -108,6 +117,24 @@ export default function FeedPurchaseForm() {
     <div style={{ display: 'flex', flexDirection: 'column', minHeight: 'calc(100vh - 120px)', maxHeight: 'calc(100vh - 120px)' }}>
       <div style={{ flex: 1, overflowY: 'auto', padding: '12px 16px' }}>
         <h2 style={{ margin: '0 0 12px', fontSize: '1.2rem', color: '#333' }}>🌾 Feed Purchase</h2>
+
+        {/* Context selector: batch vs house */}
+        <div style={{ display: 'flex', background: '#f0f0f0', borderRadius: 10, padding: 3, marginBottom: 12 }}>
+          <button onClick={() => setContext('batch')} style={{ flex: 1, minHeight: 36, border: 'none', borderRadius: 8, background: context === 'batch' ? '#fff' : 'transparent', fontWeight: context === 'batch' ? 600 : 400, cursor: 'pointer', fontSize: '0.85rem', boxShadow: context === 'batch' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none' }}>
+            🐔 Broiler Batch
+          </button>
+          <button onClick={() => setContext('house')} style={{ flex: 1, minHeight: 36, border: 'none', borderRadius: 8, background: context === 'house' ? '#fff' : 'transparent', fontWeight: context === 'house' ? 600 : 400, cursor: 'pointer', fontSize: '0.85rem', boxShadow: context === 'house' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none' }}>
+            🥚 Layer House
+          </button>
+        </div>
+        {context === 'house' && activeHouses.length > 1 && (
+          <div style={fieldGroup}>
+            <label htmlFor="fp-house" style={labelStyle}>House</label>
+            <select id="fp-house" value={activeHouse?.houseId ?? ''} onChange={(e) => { const h = activeHouses.find((x) => x.houseId === e.target.value); if (h) setActiveHouse(h); }} style={inputStyle}>
+              {activeHouses.map((h) => <option key={h.houseId} value={h.houseId}>{h.name}{h.isDefault ? ' (default)' : ''}</option>)}
+            </select>
+          </div>
+        )}
 
         {successMsg && (
           <div role="alert" style={{ padding: '10px 14px', background: '#c8e6c9', color: '#2e7d32', borderRadius: 8, marginBottom: 12, fontWeight: 600, textAlign: 'center' }}>
