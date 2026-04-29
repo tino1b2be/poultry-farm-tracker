@@ -1,5 +1,7 @@
 import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { apiClient } from '../../api/client';
+import { useHouse } from '../../contexts/HouseContext';
 import DateRangeSelector from './DateRangeSelector';
 import MetricCard from './MetricCard';
 import ProfitAllocationViz from './ProfitAllocationViz';
@@ -41,6 +43,7 @@ export interface FarmDashboardData {
     revenueVsExpenses: Array<{ date: string; revenue: number; expenses: number }>;
     cumulativeProfitLoss: Array<{ date: string; value: number }>;
   };
+  alerts?: Array<{ type: string; houseId: string; houseName: string; message: string }>;
 }
 
 const fmt = (v: number | null | undefined, decimals = 2): string | null => {
@@ -49,6 +52,9 @@ const fmt = (v: number | null | undefined, decimals = 2): string | null => {
 };
 
 export default function FarmDashboardView() {
+  const navigate = useNavigate();
+  const { houses } = useHouse();
+  const activeHouses = houses.filter((h) => h.status === 'active' && !h.isDefault);
   const [data, setData] = useState<FarmDashboardData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -111,12 +117,12 @@ export default function FarmDashboardView() {
     );
   }
 
-  if (data && data.activeBatchCount === 0) {
+  if (data && data.activeBatchCount === 0 && (data.activeHouseCount ?? 0) === 0) {
     return (
       <div>
         <DateRangeSelector startDate={startDate} endDate={endDate} onChange={handleDateChange} />
         <div style={{ textAlign: 'center', padding: '2rem 0' }}>
-          <p style={{ color: '#666' }}>No active batches. Create a batch to see farm-wide metrics.</p>
+          <p style={{ color: '#666' }}>No active flocks or houses. Create a batch or house to see farm-wide metrics.</p>
         </div>
       </div>
     );
@@ -129,6 +135,28 @@ export default function FarmDashboardView() {
       <DateRangeSelector startDate={startDate} endDate={endDate} onChange={handleDateChange} />
 
       {loading && <div style={{ textAlign: 'center', color: '#666', padding: '0.5rem 0' }}>Updating…</div>}
+
+      {/* ── Upcoming laying alerts ── */}
+      {data.alerts && data.alerts.length > 0 && (
+        <div style={{ marginBottom: '0.75rem' }}>
+          {data.alerts.map((alert, i) => (
+            <div
+              key={i}
+              onClick={() => navigate(`/houses/${alert.houseId}/dashboard`)}
+              style={{
+                display: 'flex', alignItems: 'center', gap: '0.5rem',
+                padding: '0.6rem 0.75rem', borderRadius: 8, marginBottom: 6,
+                background: '#e8f5e9', border: '1px solid #a5d6a7',
+                fontSize: '0.85rem', cursor: 'pointer',
+              }}
+            >
+              <span>🥚</span>
+              <span style={{ flex: 1 }}>{alert.message}</span>
+              <span style={{ color: '#2196f3', fontSize: '0.8rem' }}>View →</span>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* ── Broiler / Layer breakdown ── */}
       {data.breakdown && (data.breakdown.broilers.liveBirds > 0 || data.breakdown.layers.liveBirds > 0) && (
@@ -165,6 +193,25 @@ export default function FarmDashboardView() {
               <div style={{ fontSize: '1rem', fontWeight: 700, color: data.breakdown.layers.profitOrLoss >= 0 ? '#4caf50' : '#d32f2f' }}>
                 {fmt(data.breakdown.layers.profitOrLoss)}
               </div>
+              {/* Quick links to individual house dashboards */}
+              {activeHouses.length > 0 && (
+                <div style={{ marginTop: '0.5rem', borderTop: '1px solid #e1bee7', paddingTop: '0.5rem' }}>
+                  {activeHouses.map((h) => (
+                    <button
+                      key={h.houseId}
+                      onClick={() => navigate(`/houses/${h.houseId}/dashboard`)}
+                      style={{
+                        display: 'block', width: '100%', textAlign: 'left',
+                        padding: '4px 0', border: 'none', background: 'transparent',
+                        color: '#6a1b9a', fontSize: '0.78rem', cursor: 'pointer',
+                        fontWeight: 600,
+                      }}
+                    >
+                      {h.isMolting ? '🔄' : '🏘️'} {h.name} →
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </div>

@@ -448,6 +448,37 @@ async function handleGetFarmDashboard(
     parentsSalary: round2(alloc.parentsSalary),
   };
 
+  // ── Upcoming laying alerts from active houses ────────────────────
+  const LAYING_AGE_WEEKS_FARM = 20;
+  const farmAlerts: Array<{ type: string; houseId: string; houseName: string; message: string }> = [];
+  const todayFarm = new Date().toISOString().slice(0, 10);
+
+  for (const house of activeHouses) {
+    const hId = house.houseId as string;
+    const hPk = housePK(farmId, hId);
+    const houseAdditions = await query(hPk, 'BIRDADD#');
+    for (const addition of houseAdditions) {
+      const placementDate = addition.date as string;
+      const ageAtPlacement = (addition.ageAtPlacementWeeks as number) ?? 0;
+      const qty = (addition.quantity as number) ?? 0;
+      if (qty === 0) continue;
+      const weeksElapsed = Math.floor(
+        (new Date(todayFarm + 'T00:00:00Z').getTime() - new Date(placementDate + 'T00:00:00Z').getTime())
+        / (1000 * 60 * 60 * 24 * 7),
+      );
+      const currentAgeWeeks = ageAtPlacement + weeksElapsed;
+      const weeksUntilLaying = LAYING_AGE_WEEKS_FARM - currentAgeWeeks;
+      if (weeksUntilLaying > 0 && weeksUntilLaying <= 4) {
+        farmAlerts.push({
+          type: 'flock_approaching_lay',
+          houseId: hId,
+          houseName: house.name as string,
+          message: `${qty} pullets in "${house.name}" expected to start laying in ~${Math.round(weeksUntilLaying * 7)} days`,
+        });
+      }
+    }
+  }
+
   return success({
     activeBatchCount: activeBatches.length,
     activeHouseCount: activeHouses.length,
