@@ -3,6 +3,7 @@ name: Deploy Prod
 on:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   id-token: write
@@ -14,11 +15,12 @@ env:
 
 jobs:
   # ── Step 1: detect which parts of the repo changed ──────────────
+  # On workflow_dispatch, always deploy everything
   changes:
     runs-on: ubuntu-latest
     outputs:
-      backend: ${{ steps.filter.outputs.backend }}
-      frontend: ${{ steps.filter.outputs.frontend }}
+      backend: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.backend }}
+      frontend: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.frontend }}
     steps:
       - uses: actions/checkout@v4
       - uses: dorny/paths-filter@v3
@@ -29,7 +31,6 @@ jobs:
               - 'infra/**'
             frontend:
               - 'frontend/**'
-
   # ── Step 2: tests — parallel ─────────────────────────────────────
   test-backend:
     needs: changes
