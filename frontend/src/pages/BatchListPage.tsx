@@ -67,8 +67,6 @@ export default function BatchListPage() {
     }
   };
 
-  const [archiveConfirmId, setArchiveConfirmId] = useState<string | null>(null);
-
   const handleArchive = async (batchId: string) => {
     try {
       await apiClient(`/batches/${batchId}`, { method: 'PUT', body: { status: 'archived' } });
