@@ -40,3 +40,5 @@ npm-debug.log*
 
 # Playwright MCP
 .playwright-mcp/
+
+seed-screenshots/
