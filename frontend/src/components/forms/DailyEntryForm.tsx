@@ -55,7 +55,7 @@ const labelStyle: React.CSSProperties = {
 
 const fieldGroup: React.CSSProperties = { marginBottom: 12 };
 
-export default function DailyEntryForm() {
+export default function DailyEntryForm({ onSwitchBatch }: { onSwitchBatch?: () => void }) {
   const { activeBatch } = useBatch();
   const today = toYMD(new Date());
   const [selectedDate, setSelectedDate] = useState(today);
@@ -244,9 +244,23 @@ export default function DailyEntryForm() {
           <span style={{ fontWeight: 600, color: '#444', fontSize: '0.9rem' }}>
             {activeBatch.name}
           </span>
-          <span style={{ color: '#888', fontSize: '0.85rem' }}>
-            Day {birdAge != null && birdAge > 0 ? birdAge : '—'}
-          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <span style={{ color: '#888', fontSize: '0.85rem' }}>
+              Day {birdAge != null && birdAge > 0 ? birdAge : '—'}
+            </span>
+            {onSwitchBatch && (
+              <button
+                onClick={onSwitchBatch}
+                style={{
+                  padding: '2px 8px', fontSize: '0.75rem', fontWeight: 600,
+                  border: '1px solid #ccc', borderRadius: 6, background: '#fff',
+                  cursor: 'pointer', color: '#555', minHeight: 28,
+                }}
+              >
+                Switch
+              </button>
+            )}
+          </div>
         </div>
 
         {loadingEntry && (

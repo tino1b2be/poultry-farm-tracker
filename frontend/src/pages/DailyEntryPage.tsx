@@ -45,53 +45,63 @@ export default function DailyEntryPage() {
     );
   }
 
-  // Multiple active batches — show picker cards
+  // Multiple active batches and none selected — show picker
   if (activeBatches.length > 1 && !activeBatch) {
-    return (
-      <div style={{ padding: '1rem', paddingBottom: '5rem' }}>
-        <h2 style={{ fontSize: '1.1rem', marginBottom: '0.25rem' }}>📝 Daily Entry</h2>
-        <p style={{ color: '#666', fontSize: '0.9rem', marginBottom: '1rem' }}>
-          Which flock are you logging for today?
-        </p>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-          {activeBatches.map((batch) => (
-            <button
-              key={batch.batchId}
-              onClick={() => setActiveBatch(batch)}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '1rem',
-                padding: '1rem',
-                background: '#fff',
-                border: '2px solid #e0e0e0',
-                borderRadius: 12,
-                cursor: 'pointer',
-                textAlign: 'left',
-                width: '100%',
-                minHeight: 72,
-                boxShadow: '0 1px 3px rgba(0,0,0,0.08)',
-              }}
-            >
-              <span style={{ fontSize: '2rem' }}>
-                {batch.flockType === 'layer' ? '🥚' : '🐔'}
-              </span>
-              <div>
-                <div style={{ fontWeight: 700, fontSize: '1rem', color: '#222' }}>
-                  {batch.name}
-                </div>
-                <div style={{ fontSize: '0.8rem', color: '#888', marginTop: 2 }}>
-                  {batch.flockType === 'layer' ? 'Layers' : 'Broilers'} · {batch.birdsStocked} birds
-                </div>
-              </div>
-              <span style={{ marginLeft: 'auto', color: '#bbb', fontSize: '1.2rem' }}>›</span>
-            </button>
-          ))}
-        </div>
-      </div>
-    );
+    return <BatchPicker batches={activeBatches} onSelect={setActiveBatch} />;
   }
 
-  // Single active batch or one already selected — go straight to form
-  return <DailyEntryForm />;
+  // Single batch or one already selected — show form with a switch button if multiple exist
+  return <DailyEntryForm onSwitchBatch={activeBatches.length > 1 ? () => setActiveBatch(null) : undefined} />;
+}
+
+function BatchPicker({
+  batches,
+  onSelect,
+}: {
+  batches: ReturnType<typeof useBatch>['batches'];
+  onSelect: (b: ReturnType<typeof useBatch>['batches'][number]) => void;
+}) {
+  return (
+    <div style={{ padding: '1rem', paddingBottom: '5rem' }}>
+      <h2 style={{ fontSize: '1.1rem', marginBottom: '0.25rem' }}>📝 Daily Entry</h2>
+      <p style={{ color: '#666', fontSize: '0.9rem', marginBottom: '1rem' }}>
+        Which flock are you logging for today?
+      </p>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+        {batches.map((batch) => (
+          <button
+            key={batch.batchId}
+            onClick={() => onSelect(batch)}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '1rem',
+              padding: '1rem',
+              background: '#fff',
+              border: '2px solid #e0e0e0',
+              borderRadius: 12,
+              cursor: 'pointer',
+              textAlign: 'left',
+              width: '100%',
+              minHeight: 72,
+              boxShadow: '0 1px 3px rgba(0,0,0,0.08)',
+            }}
+          >
+            <span style={{ fontSize: '2rem' }}>
+              {batch.flockType === 'layer' ? '🥚' : '🐔'}
+            </span>
+            <div>
+              <div style={{ fontWeight: 700, fontSize: '1rem', color: '#222' }}>
+                {batch.name}
+              </div>
+              <div style={{ fontSize: '0.8rem', color: '#888', marginTop: 2 }}>
+                {batch.flockType === 'layer' ? 'Layers' : 'Broilers'} · {batch.birdsStocked} birds
+              </div>
+            </div>
+            <span style={{ marginLeft: 'auto', color: '#bbb', fontSize: '1.2rem' }}>›</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
 }
