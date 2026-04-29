@@ -60,8 +60,8 @@ export default function MenuPage() {
   const { batches } = useBatch();
   const role = (farm?.role ?? 'viewer') as 'owner' | 'operator' | 'viewer';
 
-  const hasBroilers = batches.some((b: { flockType: string; status: string }) => b.flockType === 'broiler' && b.status === 'active');
-  const hasLayers = batches.some((b: { flockType: string; status: string }) => b.flockType === 'layer' && b.status === 'active');
+  const hasBroilers = batches.some((b) => b.flockType === 'broiler' && b.status === 'active');
+  const hasLayers = batches.some((b) => b.flockType === 'layer' && b.status === 'active');
 
   const isVisible = (item: MenuItem): boolean => {
     if (!item.roles.includes(role)) return false;

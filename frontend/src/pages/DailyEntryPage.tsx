@@ -14,7 +14,7 @@ export default function DailyEntryPage() {
     );
   }
 
-  const activeBatches = batches.filter((b: { status: string }) => b.status === 'active');
+  const activeBatches = batches.filter((b) => b.status === 'active');
 
   // No active batches at all
   if (activeBatches.length === 0) {
@@ -54,7 +54,7 @@ export default function DailyEntryPage() {
           Which flock are you logging for today?
         </p>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-      {activeBatches.map((batch: { batchId: string; flockType: string; name: string; birdsStocked: number }) => (
+          {activeBatches.map((batch) => (
             <button
               key={batch.batchId}
               onClick={() => setActiveBatch(batch)}
