@@ -37,6 +37,7 @@ export default function HouseListPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [archiveConfirmId, setArchiveConfirmId] = useState<string | null>(null);
 
   const activeHouses = houses.filter((h) => h.status === 'active');
   const archivedHouses = houses.filter((h) => h.status === 'archived');
@@ -67,9 +68,9 @@ export default function HouseListPage() {
   };
 
   const handleArchive = async (h: House) => {
-    if (!confirm(`Archive "${h.name}"? It will be moved to archived.`)) return;
     try {
       await apiClient(`/houses/${h.houseId}`, { method: 'DELETE' });
+      setArchiveConfirmId(null);
       await refreshHouses();
     } catch (e: unknown) {
       alert((e as { message?: string })?.message || 'Failed to archive house.');
@@ -92,17 +93,13 @@ export default function HouseListPage() {
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <div style={{ fontWeight: 600, fontSize: '0.95rem' }}>{h.name}</div>
             {h.isDefault && (
-              <span
-                style={{
-                  fontSize: '0.7rem',
-                  background: '#e8f5e9',
-                  color: '#2e7d32',
-                  padding: '2px 6px',
-                  borderRadius: 10,
-                  fontWeight: 600,
-                }}
-              >
+              <span style={{ fontSize: '0.7rem', background: '#e8f5e9', color: '#2e7d32', padding: '2px 6px', borderRadius: 10, fontWeight: 600 }}>
                 DEFAULT
+              </span>
+            )}
+            {h.isMolting && (
+              <span style={{ fontSize: '0.7rem', background: '#fff8e1', color: '#e65100', padding: '2px 6px', borderRadius: 10, fontWeight: 600 }}>
+                🔄 MOLTING
               </span>
             )}
           </div>
@@ -112,40 +109,43 @@ export default function HouseListPage() {
           </div>
         </div>
       </div>
+
+      {/* Inline archive confirmation */}
+      {archiveConfirmId === h.houseId && (
+        <div style={{ marginTop: 8, padding: '0.75rem', background: '#fff8e1', borderRadius: 8, border: '1px solid #ffe082' }}>
+          <p style={{ margin: '0 0 8px', fontSize: '0.85rem', color: '#5d4037' }}>
+            Archive "{h.name}"? It will be moved to archived.
+          </p>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button
+              onClick={() => handleArchive(h)}
+              style={{ flex: 1, minHeight: 40, borderRadius: 8, border: 'none', background: '#ff9800', color: '#fff', fontWeight: 600, cursor: 'pointer', fontSize: '0.85rem' }}
+            >
+              Yes, archive
+            </button>
+            <button
+              onClick={() => setArchiveConfirmId(null)}
+              style={{ flex: 1, minHeight: 40, borderRadius: 8, border: '1px solid #ccc', background: '#fff', color: '#555', cursor: 'pointer', fontSize: '0.85rem' }}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
       <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
         {!isArchived && (
           <>
             <button
-              onClick={() => {
-                setActiveHouse(h);
-                navigate(`/houses/${h.houseId}/dashboard`);
-              }}
-              style={{
-                flex: 1,
-                minHeight: 44,
-                borderRadius: 8,
-                border: '1px solid #2196f3',
-                background: '#fff',
-                color: '#2196f3',
-                cursor: 'pointer',
-                fontSize: '0.85rem',
-              }}
+              onClick={() => { setActiveHouse(h); navigate(`/houses/${h.houseId}/dashboard`); }}
+              style={{ flex: 1, minHeight: 44, borderRadius: 8, border: '1px solid #2196f3', background: '#fff', color: '#2196f3', cursor: 'pointer', fontSize: '0.85rem' }}
             >
               View Dashboard
             </button>
-            {role === 'owner' && (
+            {role === 'owner' && archiveConfirmId !== h.houseId && (
               <button
-                onClick={() => handleArchive(h)}
-                style={{
-                  minHeight: 44,
-                  padding: '0 0.75rem',
-                  borderRadius: 8,
-                  border: '1px solid #ff9800',
-                  background: '#fff',
-                  color: '#ff9800',
-                  cursor: 'pointer',
-                  fontSize: '0.85rem',
-                }}
+                onClick={() => setArchiveConfirmId(h.houseId)}
+                style={{ minHeight: 44, padding: '0 0.75rem', borderRadius: 8, border: '1px solid #ff9800', background: '#fff', color: '#ff9800', cursor: 'pointer', fontSize: '0.85rem' }}
               >
                 Archive
               </button>

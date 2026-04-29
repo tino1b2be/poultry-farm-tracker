@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { apiClient } from '../api/client';
 import MetricCard from '../components/dashboard/MetricCard';
@@ -9,11 +9,17 @@ interface HouseDashboardData {
   farmId: string;
   name: string;
   isDefault: boolean;
+  isMolting: boolean;
+  moltStartDate: string | null;
+  moltEndDate: string | null;
   core: {
     liveBirdCount: number;
+    producingBirds: number;
+    preLayBirds: number;
     weightedAverageFlockAgeWeeks: number | null;
     totalMortality: number;
     mortalityRate: number | null;
+    henDayProduction: number | null;
     totalEggsCollected: { today: number; week: number; month: number; allTime: number };
     totalFeedKg: { today: number; week: number; month: number; allTime: number };
   };
@@ -30,6 +36,7 @@ interface HouseDashboardData {
   trends: {
     eggProduction: Array<{ date: string; eggs: number }>;
   };
+  alerts: Array<{ type: string; message: string }>;
 }
 
 const fmt = (v: number | null | undefined, decimals = 2): string | null => {
@@ -37,29 +44,65 @@ const fmt = (v: number | null | undefined, decimals = 2): string | null => {
   return Number(v).toFixed(decimals);
 };
 
+const ALERT_ICONS: Record<string, string> = {
+  high_mortality: '⚠️',
+  flock_approaching_lay: '🥚',
+  low_production: '📉',
+};
+
+const ALERT_COLORS: Record<string, string> = {
+  high_mortality: '#fff3e0',
+  flock_approaching_lay: '#e8f5e9',
+  low_production: '#fce4ec',
+};
+
 export default function HouseDashboardPage() {
   const { houseId } = useParams<{ houseId: string }>();
   const [data, setData] = useState<HouseDashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [moltSaving, setMoltSaving] = useState(false);
+  const [moltMsg, setMoltMsg] = useState('');
 
-  useEffect(() => {
+  const load = useCallback(async () => {
     if (!houseId) return;
-    let cancelled = false;
-    (async () => {
-      setLoading(true);
-      setError('');
-      try {
-        const { data: d } = await apiClient<HouseDashboardData>(`/houses/${houseId}/dashboard`);
-        if (!cancelled) setData(d);
-      } catch {
-        if (!cancelled) setError('Failed to load house dashboard.');
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => { cancelled = true; };
+    setLoading(true);
+    setError('');
+    try {
+      const { data: d } = await apiClient<HouseDashboardData>(`/houses/${houseId}/dashboard`);
+      setData(d);
+    } catch {
+      setError('Failed to load house dashboard.');
+    } finally {
+      setLoading(false);
+    }
   }, [houseId]);
+
+  useEffect(() => { load(); }, [load]);
+
+  const toggleMolting = async () => {
+    if (!data || !houseId) return;
+    setMoltSaving(true);
+    setMoltMsg('');
+    try {
+      const newMolting = !data.isMolting;
+      await apiClient(`/houses/${houseId}`, {
+        method: 'PUT',
+        body: {
+          isMolting: newMolting,
+          moltStartDate: newMolting ? new Date().toISOString().slice(0, 10) : null,
+          moltEndDate: newMolting ? null : new Date().toISOString().slice(0, 10),
+        },
+      });
+      setMoltMsg(newMolting ? 'Molting started' : 'Molting ended');
+      await load();
+      setTimeout(() => setMoltMsg(''), 3000);
+    } catch {
+      setMoltMsg('Failed to update molting status');
+    } finally {
+      setMoltSaving(false);
+    }
+  };
 
   const gridStyle: React.CSSProperties = {
     display: 'grid',
@@ -74,18 +117,18 @@ export default function HouseDashboardPage() {
     </div>
   );
 
-  if (loading) {
-    return <div style={{ padding: '2rem 1rem', textAlign: 'center', color: '#666' }}>Loading house dashboard…</div>;
-  }
-
-  if (error) {
-    return <div style={{ padding: '2rem 1rem', textAlign: 'center', color: '#d32f2f' }}>{error}</div>;
-  }
-
+  if (loading) return (
+    <div style={{ padding: '2rem 1rem', textAlign: 'center', color: '#666' }}>Loading house dashboard…</div>
+  );
+  if (error) return (
+    <div style={{ padding: '2rem 1rem', textAlign: 'center', color: '#d32f2f' }}>{error}</div>
+  );
   if (!data) return null;
 
   return (
     <div style={{ padding: '1rem', paddingBottom: '5rem' }}>
+
+      {/* Header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
         <div>
           <h1 style={{ fontSize: '1.25rem', margin: 0 }}>
@@ -102,11 +145,72 @@ export default function HouseDashboardPage() {
         </Link>
       </div>
 
-      {sectionTitle('Core Metrics')}
+      {/* Molting banner + toggle */}
+      <div style={{
+        display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+        padding: '0.75rem 1rem', borderRadius: 10, marginBottom: '0.75rem',
+        background: data.isMolting ? '#fff8e1' : '#f5f5f5',
+        border: `1px solid ${data.isMolting ? '#ffe082' : '#e0e0e0'}`,
+      }}>
+        <div>
+          <div style={{ fontWeight: 600, fontSize: '0.9rem', color: data.isMolting ? '#e65100' : '#555' }}>
+            {data.isMolting ? '🔄 Molting in progress' : '🐔 Active production'}
+          </div>
+          {data.isMolting && data.moltStartDate && (
+            <div style={{ fontSize: '0.78rem', color: '#888', marginTop: 2 }}>
+              Started {data.moltStartDate}
+            </div>
+          )}
+          {!data.isMolting && data.moltEndDate && (
+            <div style={{ fontSize: '0.78rem', color: '#888', marginTop: 2 }}>
+              Last molt ended {data.moltEndDate}
+            </div>
+          )}
+          {moltMsg && (
+            <div style={{ fontSize: '0.78rem', color: '#2e7d32', marginTop: 2 }}>{moltMsg}</div>
+          )}
+        </div>
+        <button
+          onClick={toggleMolting}
+          disabled={moltSaving}
+          style={{
+            minHeight: 36, padding: '0.4rem 0.75rem', borderRadius: 8, fontSize: '0.8rem',
+            fontWeight: 600, cursor: moltSaving ? 'not-allowed' : 'pointer',
+            border: `1px solid ${data.isMolting ? '#ff9800' : '#9e9e9e'}`,
+            background: '#fff', color: data.isMolting ? '#e65100' : '#555',
+            opacity: moltSaving ? 0.6 : 1,
+          }}
+        >
+          {moltSaving ? '…' : data.isMolting ? 'End Molt' : 'Start Molt'}
+        </button>
+      </div>
+
+      {/* Alerts */}
+      {data.alerts && data.alerts.length > 0 && (
+        <div style={{ marginBottom: '0.75rem' }}>
+          {data.alerts.map((alert, i) => (
+            <div key={i} style={{
+              display: 'flex', alignItems: 'flex-start', gap: '0.5rem',
+              padding: '0.6rem 0.75rem', borderRadius: 8, marginBottom: 6,
+              background: ALERT_COLORS[alert.type] ?? '#fff3e0',
+              border: '1px solid rgba(0,0,0,0.08)',
+              fontSize: '0.85rem',
+            }}>
+              <span>{ALERT_ICONS[alert.type] ?? '⚠️'}</span>
+              <span>{alert.message}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Flock composition */}
+      {sectionTitle('Flock')}
       <div style={gridStyle}>
         <MetricCard label="Live Birds" value={data.core.liveBirdCount} />
+        <MetricCard label="Laying Birds" value={data.core.producingBirds} />
+        <MetricCard label="Pre-lay Pullets" value={data.core.preLayBirds} />
         <MetricCard
-          label="Avg Flock Age"
+          label="Avg Age"
           value={data.core.weightedAverageFlockAgeWeeks !== null ? fmt(data.core.weightedAverageFlockAgeWeeks, 1) : null}
           unit="w"
         />
@@ -117,7 +221,8 @@ export default function HouseDashboardPage() {
         />
       </div>
 
-      {sectionTitle('Eggs Collected')}
+      {/* Egg production */}
+      {sectionTitle('Egg Production')}
       <div style={gridStyle}>
         <MetricCard label="Today" value={data.core.totalEggsCollected.today} />
         <MetricCard label="This Week" value={data.core.totalEggsCollected.week} />
@@ -125,6 +230,28 @@ export default function HouseDashboardPage() {
         <MetricCard label="All Time" value={data.core.totalEggsCollected.allTime} />
       </div>
 
+      {/* Hen-day production KPI */}
+      {data.core.henDayProduction !== null && (
+        <div style={{
+          padding: '0.75rem 1rem', borderRadius: 10, marginBottom: '0.75rem',
+          background: data.core.henDayProduction >= 70 ? '#e8f5e9' : '#fce4ec',
+          border: `1px solid ${data.core.henDayProduction >= 70 ? '#a5d6a7' : '#f48fb1'}`,
+          display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+        }}>
+          <div>
+            <div style={{ fontSize: '0.78rem', color: '#666' }}>Hen-Day Production (7-day avg)</div>
+            <div style={{ fontSize: '1.4rem', fontWeight: 700, color: data.core.henDayProduction >= 70 ? '#2e7d32' : '#c62828' }}>
+              {fmt(data.core.henDayProduction, 1)}%
+            </div>
+          </div>
+          <div style={{ fontSize: '0.75rem', color: '#888', textAlign: 'right' }}>
+            Target: ≥70%<br />
+            Based on {data.core.producingBirds} laying birds
+          </div>
+        </div>
+      )}
+
+      {/* Feed */}
       {sectionTitle('Feed Used')}
       <div style={gridStyle}>
         <MetricCard label="Today" value={fmt(data.core.totalFeedKg.today, 1)} unit="kg" />
@@ -133,22 +260,24 @@ export default function HouseDashboardPage() {
         <MetricCard label="All Time" value={fmt(data.core.totalFeedKg.allTime, 1)} unit="kg" />
       </div>
 
+      {/* Financials */}
       {sectionTitle('Financials')}
       <div style={gridStyle}>
-        <MetricCard label="Egg Revenue" value={`$${fmt(data.financial.totalEggRevenue)}`} />
-        <MetricCard label="Bird Sale Revenue" value={`$${fmt(data.financial.totalBirdRevenue)}`} />
-        <MetricCard label="Total Revenue" value={`$${fmt(data.financial.totalRevenue)}`} />
-        <MetricCard label="Bird Purchase Cost" value={`$${fmt(data.financial.totalBirdPurchaseCost)}`} />
-        <MetricCard label="Feed Cost" value={`$${fmt(data.financial.totalFeedCost)}`} />
-        <MetricCard label="Other Expenses" value={`$${fmt(data.financial.totalOtherExpenses)}`} />
-        <MetricCard label="Total Costs" value={`$${fmt(data.financial.totalCosts)}`} />
+        <MetricCard label="Egg Revenue" value={`${fmt(data.financial.totalEggRevenue)}`} />
+        <MetricCard label="Bird Revenue" value={`${fmt(data.financial.totalBirdRevenue)}`} />
+        <MetricCard label="Total Revenue" value={`${fmt(data.financial.totalRevenue)}`} />
+        <MetricCard label="Bird Cost" value={`${fmt(data.financial.totalBirdPurchaseCost)}`} />
+        <MetricCard label="Feed Cost" value={`${fmt(data.financial.totalFeedCost)}`} />
+        <MetricCard label="Other Expenses" value={`${fmt(data.financial.totalOtherExpenses)}`} />
+        <MetricCard label="Total Costs" value={`${fmt(data.financial.totalCosts)}`} />
         <MetricCard
           label="Profit / Loss"
-          value={`$${fmt(data.financial.netProfitOrLoss)}`}
+          value={`${fmt(data.financial.netProfitOrLoss)}`}
           color={data.financial.netProfitOrLoss >= 0 ? '#4caf50' : '#d32f2f'}
         />
       </div>
 
+      {/* Trend chart */}
       {data.trends.eggProduction.length > 0 && (
         <>
           {sectionTitle('Egg Production Trend')}

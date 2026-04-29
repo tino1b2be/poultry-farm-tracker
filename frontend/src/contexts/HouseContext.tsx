@@ -18,6 +18,9 @@ export interface House {
   isDefault: boolean;
   status: 'active' | 'archived';
   notes: string | null;
+  isMolting?: boolean;
+  moltStartDate?: string | null;
+  moltEndDate?: string | null;
   createdAt?: string;
 }
 
