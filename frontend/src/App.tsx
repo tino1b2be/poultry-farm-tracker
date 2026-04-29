@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate, Outlet } from 'react-router-dom
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { FarmProvider } from './contexts/FarmContext';
 import { BatchProvider } from './contexts/BatchContext';
+import { HouseProvider } from './contexts/HouseContext';
 import { setTokenGetter } from './api/client';
 import AppShell from './components/AppShell';
 
@@ -13,6 +14,8 @@ import VerifyEmailPage from './pages/VerifyEmailPage';
 import FarmChoicePage from './pages/FarmChoicePage';
 
 // Lazy-loaded routes for bundle splitting
+const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage'));
+const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage'));
 const FarmOnboardingWizard = lazy(() => import('./pages/FarmOnboardingWizard'));
 const JoinFarmPage = lazy(() => import('./pages/JoinFarmPage'));
 const DailyEntryPage = lazy(() => import('./pages/DailyEntryPage'));
@@ -29,6 +32,10 @@ const DashboardPage = lazy(() => import('./pages/DashboardPage'));
 const ReportsPage = lazy(() => import('./pages/ReportsPage'));
 const BatchListPage = lazy(() => import('./pages/BatchListPage'));
 const TeamManagementPage = lazy(() => import('./pages/TeamManagementPage'));
+const HouseListPage = lazy(() => import('./pages/HouseListPage'));
+const HouseDashboardPage = lazy(() => import('./pages/HouseDashboardPage'));
+const BirdAdditionPage = lazy(() => import('./pages/BirdAdditionPage'));
+const HouseDailyEntryPage = lazy(() => import('./pages/HouseDailyEntryPage'));
 
 /** Lightweight loading fallback for lazy routes */
 function LazyFallback() {
@@ -74,7 +81,9 @@ function FarmRoute() {
   return (
     <FarmProvider>
       <BatchProvider>
-        <Outlet />
+        <HouseProvider>
+          <Outlet />
+        </HouseProvider>
       </BatchProvider>
     </FarmProvider>
   );
@@ -116,6 +125,8 @@ function AppRoutes() {
         <Route path="/login" element={<PublicRoute><LoginPage /></PublicRoute>} />
         <Route path="/signup" element={<PublicRoute><SignupPage /></PublicRoute>} />
         <Route path="/verify" element={<VerifyEmailPage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
 
         {/* Authenticated but no farm yet */}
         <Route path="/choose" element={<PrivateRoute><FarmChoicePage /></PrivateRoute>} />
@@ -141,6 +152,10 @@ function AppRoutes() {
             <Route path="/menu" element={<MenuPage />} />
             <Route path="/reports" element={<ReportsPage />} />
             <Route path="/batches" element={<BatchListPage />} />
+            <Route path="/houses" element={<HouseListPage />} />
+            <Route path="/houses/:houseId/dashboard" element={<HouseDashboardPage />} />
+            <Route path="/bird-additions" element={<BirdAdditionPage />} />
+            <Route path="/house-daily" element={<HouseDailyEntryPage />} />
             <Route path="/team" element={<TeamManagementPage />} />
             <Route path="/settings" element={<PlaceholderPage title="⚙️ Settings" />} />
           </Route>

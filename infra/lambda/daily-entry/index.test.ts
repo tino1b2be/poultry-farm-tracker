@@ -118,7 +118,6 @@ describe('dailyEntry handler', () => {
       expect(body.feedKg).toBe(25.5);
       expect(body.waterL).toBe(40);
       expect(body.mortalityCount).toBe(2);
-      expect(body.eggsCollected).toBeNull(); // broiler batch
       expect(body.notes).toBe('All good');
       expect(body.createdBy).toBe('user-123');
       expect(body.updatedAt).toBeDefined();
@@ -132,52 +131,21 @@ describe('dailyEntry handler', () => {
       expect(record.GSI2SK).toBe('DAILY#2024-01-10');
     });
 
-    it('creates a daily entry for a layer batch with eggsCollected', async () => {
-      vi.mocked(getItem).mockResolvedValue(layerBatch);
-
-      const event = makeEvent({
-        method: 'POST',
-        path: '/batches/batch-1/daily',
-        body: JSON.stringify({ ...validDailyBody, eggsCollected: 150 }),
-      });
-
-      const result = (await handler(event)) as APIGatewayProxyStructuredResultV2;
-      expect(result.statusCode).toBe(200);
-
-      const body = JSON.parse(result.body as string);
-      expect(body.eggsCollected).toBe(150);
-    });
-
-    it('defaults eggsCollected to 0 for layer batch when not provided', async () => {
-      vi.mocked(getItem).mockResolvedValue(layerBatch);
-
-      const event = makeEvent({
-        method: 'POST',
-        path: '/batches/batch-1/daily',
-        body: JSON.stringify(validDailyBody),
-      });
-
-      const result = (await handler(event)) as APIGatewayProxyStructuredResultV2;
-      expect(result.statusCode).toBe(200);
-
-      const body = JSON.parse(result.body as string);
-      expect(body.eggsCollected).toBe(0);
-    });
-
-    it('rejects eggsCollected for broiler batches', async () => {
+    it('strips eggsCollected from batch daily entry payload (layers use houses)', async () => {
       vi.mocked(getItem).mockResolvedValue(broilerBatch);
 
       const event = makeEvent({
         method: 'POST',
         path: '/batches/batch-1/daily',
+        // Include eggsCollected — schema should strip it silently; endpoint should succeed
         body: JSON.stringify({ ...validDailyBody, eggsCollected: 50 }),
       });
 
       const result = (await handler(event)) as APIGatewayProxyStructuredResultV2;
-      expect(result.statusCode).toBe(400);
+      expect(result.statusCode).toBe(200);
       const body = JSON.parse(result.body as string);
-      expect(body.error).toBe('VALIDATION_ERROR');
-      expect(body.message).toContain('layer');
+      // eggsCollected should not be in the response
+      expect(body.eggsCollected).toBeUndefined();
     });
 
     it('returns 404 when batch does not exist', async () => {

@@ -89,6 +89,11 @@ export default function FarmOnboardingWizard() {
   const today = new Date().toISOString().slice(0, 10);
   const isPastStart = startDate < today;
 
+  // Auto-calculate current day from start date
+  const autoCurrentDay = isPastStart
+    ? Math.floor((new Date(today).getTime() - new Date(startDate).getTime()) / (1000 * 60 * 60 * 24)) + 1
+    : 1;
+
   /* ── Step 1 submit ─────────────────────────────────────── */
   function handleStep1(e: FormEvent) {
     e.preventDefault();
@@ -119,7 +124,8 @@ export default function FarmOnboardingWizard() {
     }
 
     if (isPastStart && (!currentDayOfBatch || Number(currentDayOfBatch) < 1)) {
-      setError('Please enter the current day of the batch (must be at least 1).'); return;
+      // Use auto-calculated value if user hasn't overridden
+      setCurrentDayOfBatch(String(autoCurrentDay));
     }
 
     setSubmitting(true);
@@ -178,7 +184,7 @@ export default function FarmOnboardingWizard() {
   return (
     <div style={container}>
       <h1 style={heading}>🏠 Set Up Your Farm</h1>
-      <p style={subtitle}>Step {step} of 2 — {step === 1 ? 'Farm Details' : 'First Batch'}</p>
+      <p style={subtitle}>Step {step} of 2 — {step === 1 ? 'Farm Details' : 'First Batch (optional)'}</p>
 
       <div style={stepIndicator}>
         <span style={dot(true)} />
@@ -227,9 +233,9 @@ export default function FarmOnboardingWizard() {
 
           {isPastStart && (
             <div style={fieldGap}>
-              <label style={label} htmlFor="currentDayOfBatch">Current Day of Batch *</label>
-              <input id="currentDayOfBatch" type="number" inputMode="numeric" style={input} value={currentDayOfBatch} onChange={e => setCurrentDayOfBatch(e.target.value)} min="1" placeholder="e.g. 14" />
-              <small style={{ color: '#888' }}>Since the start date is in the past, enter the current day number of this batch.</small>
+              <label style={label} htmlFor="currentDayOfBatch">Current Day of Batch</label>
+              <input id="currentDayOfBatch" type="number" inputMode="numeric" style={input} value={currentDayOfBatch || autoCurrentDay} onChange={e => setCurrentDayOfBatch(e.target.value)} min="1" placeholder="e.g. 14" />
+              <small style={{ color: '#888' }}>Auto-calculated as day {autoCurrentDay} — adjust if needed.</small>
             </div>
           )}
 
@@ -262,6 +268,39 @@ export default function FarmOnboardingWizard() {
               {submitting ? 'Creating…' : 'Create Farm & Batch'}
             </button>
           </div>
+          <button
+            type="button"
+            onClick={async () => {
+              // Skip batch creation — just create the farm
+              setError('');
+              setSubmitting(true);
+              try {
+                const token = await getIdToken();
+                if (!token) { setError('Session expired. Please log in again.'); setSubmitting(false); return; }
+                const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+                const farmRes = await fetch(`${API}/farms`, {
+                  method: 'POST',
+                  headers,
+                  body: JSON.stringify({ name: farmName.trim(), location: location.trim(), contact: contact.trim() }),
+                });
+                if (!farmRes.ok) {
+                  const body = await farmRes.json().catch(() => ({}));
+                  throw new Error(body.message || 'Failed to create farm.');
+                }
+                const farmData = await farmRes.json();
+                setFarm({ farmId: farmData.farmId, name: farmData.name, role: 'owner' });
+                navigate('/dashboard', { replace: true });
+              } catch (err: unknown) {
+                setError(err instanceof Error ? err.message : 'Something went wrong.');
+              } finally {
+                setSubmitting(false);
+              }
+            }}
+            disabled={submitting}
+            style={{ ...btnSecondary, marginTop: 8, fontSize: '0.9rem', opacity: 0.8 }}
+          >
+            Skip — I'll add flocks later
+          </button>
         </form>
       )}
     </div>

@@ -29,6 +29,7 @@ export default function BatchListPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [archiveConfirmId, setArchiveConfirmId] = useState<string | null>(null);
 
   // Comparison state
   const [compareIds, setCompareIds] = useState<string[]>([]);
@@ -47,6 +48,7 @@ export default function BatchListPage() {
         method: 'POST',
         body: {
           flockType: form.flockType,
+          name: form.name || undefined,
           birdsStocked: Number(form.birdsStocked),
           startDate: form.startDate,
           initialInvestment: Number(form.initialInvestment),
@@ -66,9 +68,9 @@ export default function BatchListPage() {
   };
 
   const handleArchive = async (batchId: string) => {
-    if (!confirm('Archive this batch? It will be moved to archived.')) return;
     try {
       await apiClient(`/batches/${batchId}`, { method: 'PUT', body: { status: 'archived' } });
+      setArchiveConfirmId(null);
       await refreshBatches();
     } catch {
       alert('Failed to archive batch.');
@@ -105,14 +107,38 @@ export default function BatchListPage() {
           <input type="checkbox" checked={compareIds.includes(b.batchId)} onChange={() => toggleCompare(b.batchId)} aria-label={`Compare ${b.name}`} style={{ width: 20, height: 20 }} />
         </div>
       </div>
+
+      {/* Inline archive confirmation */}
+      {archiveConfirmId === b.batchId && (
+        <div style={{ marginTop: 8, padding: '0.75rem', background: '#fff8e1', borderRadius: 8, border: '1px solid #ffe082' }}>
+          <p style={{ margin: '0 0 8px', fontSize: '0.85rem', color: '#5d4037' }}>
+            Archive this batch? It will be moved to archived and no longer appear in active metrics.
+          </p>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button
+              onClick={() => handleArchive(b.batchId)}
+              style={{ flex: 1, minHeight: 40, borderRadius: 8, border: 'none', background: '#ff9800', color: '#fff', fontWeight: 600, cursor: 'pointer', fontSize: '0.85rem' }}
+            >
+              Yes, archive
+            </button>
+            <button
+              onClick={() => setArchiveConfirmId(null)}
+              style={{ flex: 1, minHeight: 40, borderRadius: 8, border: '1px solid #ccc', background: '#fff', color: '#555', cursor: 'pointer', fontSize: '0.85rem' }}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
       <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
         {!isArchived && (
           <>
             <button onClick={() => { setActiveBatch(b); navigate('/dashboard'); }} style={{ flex: 1, minHeight: 44, borderRadius: 8, border: '1px solid #2196f3', background: '#fff', color: '#2196f3', cursor: 'pointer', fontSize: '0.85rem' }}>
               View Dashboard
             </button>
-            {role === 'owner' && (
-              <button onClick={() => handleArchive(b.batchId)} style={{ minHeight: 44, padding: '0 0.75rem', borderRadius: 8, border: '1px solid #ff9800', background: '#fff', color: '#ff9800', cursor: 'pointer', fontSize: '0.85rem' }}>
+            {role === 'owner' && archiveConfirmId !== b.batchId && (
+              <button onClick={() => setArchiveConfirmId(b.batchId)} style={{ minHeight: 44, padding: '0 0.75rem', borderRadius: 8, border: '1px solid #ff9800', background: '#fff', color: '#ff9800', cursor: 'pointer', fontSize: '0.85rem' }}>
                 Archive
               </button>
             )}
@@ -150,6 +176,10 @@ export default function BatchListPage() {
               <option value="broiler">Broiler</option>
               <option value="layer">Layer</option>
             </select>
+          </label>
+          <label style={{ display: 'block', marginBottom: 8, fontSize: '0.85rem' }}>
+            Name (optional)
+            <input type="text" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. Batch 002 — Mar 2026" style={inputStyle} />
           </label>
           <label style={{ display: 'block', marginBottom: 8, fontSize: '0.85rem' }}>
             Birds Stocked

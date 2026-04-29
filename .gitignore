@@ -7,6 +7,7 @@ node_modules/
 dist/
 build/
 cdk.out/
+cdk.synth.out/
 
 # Environment
 .env
@@ -36,3 +37,8 @@ lambda/**/*.d.ts
 # Logs
 *.log
 npm-debug.log*
+
+# Playwright MCP
+.playwright-mcp/
+
+seed-screenshots/

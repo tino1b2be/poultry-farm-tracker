@@ -8,6 +8,7 @@ vi.mock('../shared/db', () => ({
   SK: {
     meta: () => 'META',
     user: (userId: string) => `USER#${userId}`,
+    house: (houseId: string) => `HOUSE#${houseId}`,
   },
   putItem: vi.fn(),
   getItem: vi.fn(),
@@ -154,7 +155,7 @@ describe('Property 21: Data provenance tracking', () => {
         const result = (await handler(event)) as APIGatewayProxyStructuredResultV2;
         expect(result.statusCode).toBe(201);
 
-        expect(putItem).toHaveBeenCalledTimes(2);
+        expect(putItem).toHaveBeenCalledTimes(3);
 
         const farmRecord = vi.mocked(putItem).mock.calls[0][0];
         const userRecord = vi.mocked(putItem).mock.calls[1][0];

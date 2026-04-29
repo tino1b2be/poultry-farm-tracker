@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useBatch } from '../../contexts/BatchContext';
+import { useHouse } from '../../contexts/HouseContext';
 import { apiClient } from '../../api/client';
 
 function toYMD(d: Date): string {
@@ -27,12 +27,12 @@ const labelStyle: React.CSSProperties = {
   color: '#333',
 };
 
-const fieldGroup: React.CSSProperties = {
-  marginBottom: 12,
-};
+const fieldGroup: React.CSSProperties = { marginBottom: 12 };
 
 export default function EggSalesForm() {
-  const { activeBatch, batches } = useBatch();
+  const { houses, activeHouse, setActiveHouse, loading: housesLoading } = useHouse();
+  const activeHouses = houses.filter((h) => h.status === 'active');
+
   const [date, setDate] = useState(toYMD(new Date()));
   const [buyerName, setBuyerName] = useState('');
   const [cratesSold, setCratesSold] = useState('');
@@ -44,13 +44,9 @@ export default function EggSalesForm() {
   const [error, setError] = useState('');
   const [validationErrors, setValidationErrors] = useState<Record<string, string>>({});
 
-  const hasActiveLayerBatch = batches.some((b) => b.flockType === 'layer' && b.status === 'active');
   const crates = parseFloat(cratesSold) || 0;
   const price = parseFloat(pricePerCrate) || 0;
   const totalRevenue = crates > 0 && price > 0 ? crates * price : 0;
-
-  // Use the active batch if it's a layer, otherwise find the first active layer batch
-  const targetBatch = activeBatch?.flockType === 'layer' ? activeBatch : batches.find((b) => b.flockType === 'layer' && b.status === 'active');
 
   const validate = (): boolean => {
     const errs: Record<string, string> = {};
@@ -65,7 +61,7 @@ export default function EggSalesForm() {
   };
 
   const handleSave = async () => {
-    if (!targetBatch) return;
+    if (!activeHouse) return;
     if (!validate()) return;
 
     setSaving(true);
@@ -73,7 +69,7 @@ export default function EggSalesForm() {
     setSuccessMsg('');
 
     try {
-      await apiClient(`/batches/${targetBatch.batchId}/egg-sales`, {
+      await apiClient(`/houses/${activeHouse.houseId}/egg-sales`, {
         method: 'POST',
         body: {
           date,
@@ -98,12 +94,16 @@ export default function EggSalesForm() {
     }
   };
 
-  if (!hasActiveLayerBatch) {
+  if (housesLoading) {
+    return <div style={{ padding: '2rem 1rem', textAlign: 'center', color: '#666' }}>Loading houses…</div>;
+  }
+
+  if (activeHouses.length === 0) {
     return (
       <div style={{ padding: '2rem 1rem', textAlign: 'center' }}>
         <h2 style={{ marginBottom: 8 }}>🥚 Egg Sales</h2>
         <p style={{ color: '#666', fontSize: '1rem' }}>
-          Egg sales are only available for layer batches. You don't have an active layer batch.
+          Egg sales require a layer house. Create a house first.
         </p>
       </div>
     );
@@ -122,6 +122,28 @@ export default function EggSalesForm() {
         {error && (
           <div role="alert" style={{ padding: '10px 14px', background: '#ffcdd2', color: '#c62828', borderRadius: 8, marginBottom: 12, fontWeight: 600, textAlign: 'center' }}>
             {error}
+          </div>
+        )}
+
+        {/* Always show house selector when multiple houses exist */}
+        {activeHouses.length > 1 && (
+          <div style={fieldGroup}>
+            <label htmlFor="es-house" style={labelStyle}>House</label>
+            <select
+              id="es-house"
+              value={activeHouse?.houseId ?? ''}
+              onChange={(e) => {
+                const h = activeHouses.find((x) => x.houseId === e.target.value);
+                if (h) setActiveHouse(h);
+              }}
+              style={inputStyle}
+            >
+              {activeHouses.map((h) => (
+                <option key={h.houseId} value={h.houseId}>
+                  {h.name}{h.isDefault ? ' (default)' : ''}
+                </option>
+              ))}
+            </select>
           </div>
         )}
 
@@ -147,7 +169,6 @@ export default function EggSalesForm() {
           {validationErrors.pricePerCrate && <span style={{ color: '#c62828', fontSize: '0.8rem' }}>{validationErrors.pricePerCrate}</span>}
         </div>
 
-        {/* Auto-calculated total */}
         <div style={{ ...fieldGroup, padding: '10px 12px', background: '#e8f5e9', borderRadius: 8 }}>
           <span style={{ fontWeight: 600, color: '#2e7d32' }}>Total Revenue: ${totalRevenue.toFixed(2)}</span>
         </div>

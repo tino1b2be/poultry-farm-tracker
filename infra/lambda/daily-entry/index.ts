@@ -74,17 +74,12 @@ async function handleCreateDailyEntry(
     return badRequest('VALIDATION_ERROR', message);
   }
 
-  const { date, feedKg, waterL, mortalityCount, eggsCollected, notes } = parsed.data;
+  const { date, feedKg, waterL, mortalityCount, notes } = parsed.data;
 
   // Look up the batch to get startDate and flockType
   const batch = await getItem(farmPK(farmId), SK.batch(batchId));
   if (!batch) {
     return notFound('BATCH_NOT_FOUND', `Batch ${batchId} not found`);
-  }
-
-  // Enforce eggsCollected only for layer batches
-  if (batch.flockType !== 'layer' && eggsCollected != null && eggsCollected > 0) {
-    return badRequest('VALIDATION_ERROR', 'eggsCollected is only allowed for layer batches');
   }
 
   // Calculate bird age
@@ -105,7 +100,6 @@ async function handleCreateDailyEntry(
     feedKg,
     waterL,
     mortalityCount,
-    eggsCollected: batch.flockType === 'layer' ? (eggsCollected ?? 0) : null,
     notes: notes ?? null,
     createdBy: userId,
     updatedAt: now,
@@ -121,7 +115,6 @@ async function handleCreateDailyEntry(
     feedKg,
     waterL,
     mortalityCount,
-    eggsCollected: batch.flockType === 'layer' ? (eggsCollected ?? 0) : null,
     notes: notes ?? null,
     createdBy: userId,
     updatedAt: now,
@@ -142,7 +135,6 @@ async function handleListDailyEntries(
     feedKg: item.feedKg,
     waterL: item.waterL,
     mortalityCount: item.mortalityCount,
-    eggsCollected: item.eggsCollected ?? null,
     notes: item.notes ?? null,
     createdBy: item.createdBy,
     updatedAt: item.updatedAt,
@@ -171,7 +163,6 @@ async function handleGetDailyEntry(
     feedKg: item.feedKg,
     waterL: item.waterL,
     mortalityCount: item.mortalityCount,
-    eggsCollected: item.eggsCollected ?? null,
     notes: item.notes ?? null,
     createdBy: item.createdBy,
     updatedAt: item.updatedAt,

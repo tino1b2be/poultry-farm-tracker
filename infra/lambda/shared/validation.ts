@@ -27,7 +27,6 @@ export const dailyEntrySchema = z.object({
   feedKg: z.number().nonnegative('Feed must be non-negative'),
   waterL: z.number().nonnegative('Water must be non-negative'),
   mortalityCount: z.number().int().nonnegative('Mortality count must be a non-negative integer'),
-  eggsCollected: z.number().int().nonnegative().nullable().optional(),
   notes: z.string().nullable().optional(),
 });
 
@@ -132,3 +131,81 @@ export const homeUseSchema = z.object({
 export const inviteSchema = z.object({
   role: z.enum(['operator', 'viewer']),
 });
+
+// ═══════════════════════════════════════════════════════════════════
+// Layer / House schemas
+// ═══════════════════════════════════════════════════════════════════
+
+// --- House ---
+export const createHouseSchema = z.object({
+  name: z.string().min(1, 'House name is required'),
+  description: z.string().nullable().optional(),
+  startDate: dateString,
+  notes: z.string().nullable().optional(),
+});
+
+export const updateHouseSchema = z.object({
+  name: z.string().min(1).optional(),
+  description: z.string().nullable().optional(),
+  notes: z.string().nullable().optional(),
+  // Phase 3 fields — accepted but UI-hidden for now
+  isMolting: z.boolean().nullable().optional(),
+  moltStartDate: dateString.nullable().optional(),
+  moltEndDate: dateString.nullable().optional(),
+  lightingHoursTarget: z.number().nonnegative().nullable().optional(),
+});
+
+// --- Bird Addition ---
+export const birdAdditionSchema = z.object({
+  date: dateString,
+  quantity: z.number().int().positive('Quantity must be a positive integer'),
+  costPerBird: z.number().nonnegative('Cost per bird must be non-negative'),
+  totalCost: z.number().nonnegative('Total cost must be non-negative'),
+  supplier: z.string().nullable().optional(),
+  ageAtPlacementWeeks: z.number().int().nonnegative('Age at placement must be non-negative'),
+  notes: z.string().nullable().optional(),
+}).refine(
+  (data) => Math.abs(data.totalCost - data.quantity * data.costPerBird) < 0.01,
+  { message: 'totalCost must equal quantity × costPerBird', path: ['totalCost'] },
+);
+
+// --- House Daily Entry ---
+export const houseDailyEntrySchema = z.object({
+  date: dateString,
+  eggsCollected: z.number().int().nonnegative('Eggs collected must be non-negative'),
+  eggsBroken: z.number().int().nonnegative().nullable().optional(),
+  feedKg: z.number().nonnegative().nullable().optional(),
+  waterL: z.number().nonnegative().nullable().optional(),
+  mortalityCount: z.number().int().nonnegative().nullable().optional(),
+  lightingHours: z.number().nonnegative().nullable().optional(),
+  notes: z.string().nullable().optional(),
+});
+
+// --- House Egg Sale --- (same structure as batch egg sale, no batch-specific fields)
+export const houseEggSaleSchema = eggSaleSchema;
+
+// --- House Bird Sale (spent hens) ---
+export const houseBirdSaleSchema = z.object({
+  date: dateString,
+  buyerName: z.string().min(1, 'Buyer name is required'),
+  quantitySold: z.number().int().positive('Quantity sold must be a positive integer'),
+  pricePerBird: z.number().positive('Price per bird must be positive'),
+  paymentMethod,
+  reason: z.enum(['cull', 'end_of_cycle', 'other']),
+  notes: z.string().nullable().optional(),
+});
+
+// --- House Feed Purchase --- (same as batch feed purchase)
+export const houseFeedPurchaseSchema = feedPurchaseSchema;
+
+// --- House Expense --- (same as batch expense)
+export const houseExpenseSchema = expenseSchema;
+
+// --- House Vaccination --- (same as batch vaccination)
+export const houseVaccinationSchema = vaccinationSchema;
+
+// --- House Mortality Detail --- (same as batch mortality)
+export const houseMortalitySchema = mortalitySchema;
+
+// --- House Home Use --- (same as batch home use)
+export const houseHomeUseSchema = homeUseSchema;

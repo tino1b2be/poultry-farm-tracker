@@ -1,6 +1,6 @@
 import { APIGatewayProxyEventV2, APIGatewayProxyResultV2 } from 'aws-lambda';
 import { extractClaims, getUserProfile } from '../shared/auth';
-import { batchPK, farmPK, SK, query, getItem } from '../shared/db';
+import { batchPK, housePK, farmPK, SK, query, getItem } from '../shared/db';
 import {
   calculateLiveBirdCount,
   calculateMortalityRate,
@@ -105,6 +105,7 @@ async function handleBatchReport(
 
 // ── Monthly Report ──────────────────────────────────────────────────
 // Queries GSI-2 for all record types within the given month, computes totals.
+// Also queries all active layer houses for house-level records.
 async function handleMonthlyReport(
   farmId: string,
   month?: string,
@@ -125,7 +126,7 @@ async function handleMonthlyReport(
 
   const gsi2pk = farmPK(farmId);
 
-  // Query each record type via GSI-2 using begins_with on the date portion
+  // Query batch records via GSI-2
   const [dailyEntries, feedPurchases, birdSales, eggSales, expenses, mortalityDetails, homeUseRecords] =
     await Promise.all([
       query(gsi2pk, `DAILY#${datePrefix}`, 'GSI2', 'GSI2PK', 'GSI2SK'),
@@ -137,62 +138,104 @@ async function handleMonthlyReport(
       query(gsi2pk, `HOMEUSE#${datePrefix}`, 'GSI2', 'GSI2PK', 'GSI2SK'),
     ]);
 
+  // Query house records via GSI-2 (H-prefixed SK)
+  const [houseDailyEntries, houseFeedPurchases, houseEggSales, houseBirdSales, houseExpenses, houseHomeUse] =
+    await Promise.all([
+      query(gsi2pk, `HDAILY#${datePrefix}`, 'GSI2', 'GSI2PK', 'GSI2SK'),
+      query(gsi2pk, `HFEED#${datePrefix}`, 'GSI2', 'GSI2PK', 'GSI2SK'),
+      query(gsi2pk, `HEGGSALE#${datePrefix}`, 'GSI2', 'GSI2PK', 'GSI2SK'),
+      query(gsi2pk, `HBIRDSALE#${datePrefix}`, 'GSI2', 'GSI2PK', 'GSI2SK'),
+      query(gsi2pk, `HEXPENSE#${datePrefix}`, 'GSI2', 'GSI2PK', 'GSI2SK'),
+      query(gsi2pk, `HHOMEUSE#${datePrefix}`, 'GSI2', 'GSI2PK', 'GSI2SK'),
+    ]);
+
   const totalRecords =
-    dailyEntries.length +
-    feedPurchases.length +
-    birdSales.length +
-    eggSales.length +
-    expenses.length +
-    mortalityDetails.length +
-    homeUseRecords.length;
+    dailyEntries.length + feedPurchases.length + birdSales.length + eggSales.length +
+    expenses.length + mortalityDetails.length + homeUseRecords.length +
+    houseDailyEntries.length + houseFeedPurchases.length + houseEggSales.length +
+    houseBirdSales.length + houseExpenses.length + houseHomeUse.length;
 
   if (totalRecords === 0) {
     return success({ message: 'No records found for the selected period', month: m, year: y });
   }
 
+  // ── Batch aggregation ──────────────────────────────────────────────
   const totalFeedKg = dailyEntries.reduce((s, e) => s + ((e.feedKg as number) ?? 0), 0);
   const totalWaterL = dailyEntries.reduce((s, e) => s + ((e.waterL as number) ?? 0), 0);
   const totalMortality = dailyEntries.reduce((s, e) => s + ((e.mortalityCount as number) ?? 0), 0);
   const totalEggsCollected = dailyEntries.reduce((s, e) => s + ((e.eggsCollected as number) ?? 0), 0);
-
   const totalBirdsSold = birdSales.reduce((s, e) => s + ((e.quantitySold as number) ?? 0), 0);
   const totalBirdSalesRevenue = birdSales.reduce((s, e) => s + ((e.totalRevenue as number) ?? 0), 0);
   const totalEggSalesRevenue = eggSales.reduce((s, e) => s + ((e.totalRevenue as number) ?? 0), 0);
-  const totalSalesRevenue = totalBirdSalesRevenue + totalEggSalesRevenue;
-
   const totalFeedCost = feedPurchases.reduce((s, e) => s + ((e.totalCost as number) ?? 0), 0);
   const totalOtherExpenses = expenses.reduce((s, e) => s + ((e.amount as number) ?? 0), 0);
-  const totalCosts = totalFeedCost + totalOtherExpenses;
-  const profitOrLoss = totalSalesRevenue - totalCosts;
+  const totalMortalityFromDetails = mortalityDetails.reduce((s, e) => s + ((e.numberDead as number) ?? 0), 0);
+  const homeUseMarketValue = homeUseRecords.reduce((s, r) => s + ((r.marketValue as number) ?? 0), 0);
 
-  const totalMortalityFromDetails = mortalityDetails.reduce(
-    (s, e) => s + ((e.numberDead as number) ?? 0),
-    0,
-  );
+  // ── House aggregation ──────────────────────────────────────────────
+  const houseFeedKg = houseDailyEntries.reduce((s, e) => s + ((e.feedKg as number) ?? 0), 0);
+  const houseWaterL = houseDailyEntries.reduce((s, e) => s + ((e.waterL as number) ?? 0), 0);
+  const houseMortality = houseDailyEntries.reduce((s, e) => s + ((e.mortalityCount as number) ?? 0), 0);
+  const houseEggsCollected = houseDailyEntries.reduce((s, e) => s + ((e.eggsCollected as number) ?? 0), 0);
+  const houseEggsBroken = houseDailyEntries.reduce((s, e) => s + ((e.eggsBroken as number) ?? 0), 0);
+  const houseEggSalesRevenue = houseEggSales.reduce((s, e) => s + ((e.totalRevenue as number) ?? 0), 0);
+  const houseBirdSalesRevenue = houseBirdSales.reduce((s, e) => s + ((e.totalRevenue as number) ?? 0), 0);
+  const houseFeedCost = houseFeedPurchases.reduce((s, e) => s + ((e.totalCost as number) ?? 0), 0);
+  const houseOtherExpenses = houseExpenses.reduce((s, e) => s + ((e.amount as number) ?? 0), 0);
+  const houseHomeUseValue = houseHomeUse.reduce((s, r) => s + ((r.marketValue as number) ?? 0), 0);
 
-  const homeUseMarketValue = homeUseRecords.reduce(
-    (s, r) => s + ((r.marketValue as number) ?? 0),
-    0,
-  );
+  // ── Combined totals ────────────────────────────────────────────────
+  const combinedFeedKg = totalFeedKg + houseFeedKg;
+  const combinedWaterL = totalWaterL + houseWaterL;
+  const combinedMortality = totalMortality + houseMortality;
+  const combinedEggsCollected = totalEggsCollected + houseEggsCollected;
+  const combinedSalesRevenue = totalBirdSalesRevenue + totalEggSalesRevenue + houseEggSalesRevenue + houseBirdSalesRevenue;
+  const combinedFeedCost = totalFeedCost + houseFeedCost;
+  const combinedOtherExpenses = totalOtherExpenses + houseOtherExpenses;
+  const combinedCosts = combinedFeedCost + combinedOtherExpenses;
+  const combinedProfitOrLoss = combinedSalesRevenue - combinedCosts;
+  const combinedHomeUseValue = homeUseMarketValue + houseHomeUseValue;
 
   return success({
     month: m,
     year: y,
     period: `${y}-${monthStr}`,
-    totalFeedKg: round2(totalFeedKg),
-    totalWaterL: round2(totalWaterL),
-    totalMortality,
+    // Combined totals
+    totalFeedKg: round2(combinedFeedKg),
+    totalWaterL: round2(combinedWaterL),
+    totalMortality: combinedMortality,
     totalMortalityFromDetails: totalMortalityFromDetails,
     totalBirdsSold,
-    totalEggsCollected,
-    totalBirdSalesRevenue: round2(totalBirdSalesRevenue),
-    totalEggSalesRevenue: round2(totalEggSalesRevenue),
-    totalSalesRevenue: round2(totalSalesRevenue),
-    totalFeedCost: round2(totalFeedCost),
-    totalOtherExpenses: round2(totalOtherExpenses),
-    totalCosts: round2(totalCosts),
-    profitOrLoss: round2(profitOrLoss),
-    homeUseMarketValue: round2(homeUseMarketValue),
+    totalEggsCollected: combinedEggsCollected,
+    eggsBroken: houseEggsBroken,
+    totalBirdSalesRevenue: round2(totalBirdSalesRevenue + houseBirdSalesRevenue),
+    totalEggSalesRevenue: round2(totalEggSalesRevenue + houseEggSalesRevenue),
+    totalSalesRevenue: round2(combinedSalesRevenue),
+    totalFeedCost: round2(combinedFeedCost),
+    totalOtherExpenses: round2(combinedOtherExpenses),
+    totalCosts: round2(combinedCosts),
+    profitOrLoss: round2(combinedProfitOrLoss),
+    homeUseMarketValue: round2(combinedHomeUseValue),
+    // Breakdown by type
+    broilers: {
+      feedKg: round2(totalFeedKg),
+      waterL: round2(totalWaterL),
+      mortality: totalMortality,
+      birdsSold: totalBirdsSold,
+      salesRevenue: round2(totalBirdSalesRevenue + totalEggSalesRevenue),
+      feedCost: round2(totalFeedCost),
+      otherExpenses: round2(totalOtherExpenses),
+    },
+    layers: {
+      feedKg: round2(houseFeedKg),
+      waterL: round2(houseWaterL),
+      mortality: houseMortality,
+      eggsCollected: houseEggsCollected,
+      eggsBroken: houseEggsBroken,
+      salesRevenue: round2(houseEggSalesRevenue + houseBirdSalesRevenue),
+      feedCost: round2(houseFeedCost),
+      otherExpenses: round2(houseOtherExpenses),
+    },
   });
 }
 

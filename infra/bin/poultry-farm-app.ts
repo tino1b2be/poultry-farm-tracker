@@ -2,6 +2,7 @@
 import 'source-map-support/register';
 import * as cdk from 'aws-cdk-lib';
 import { DnsStack } from '../lib/dns-stack';
+import { CloudFrontCertStack } from '../lib/cloudfront-cert-stack';
 import { DatabaseStack } from '../lib/database-stack';
 import { AuthStack } from '../lib/auth-stack';
 import { ApiStack } from '../lib/api-stack';
@@ -10,10 +11,11 @@ import { FrontendStack } from '../lib/frontend-stack';
 const app = new cdk.App();
 const envName = app.node.tryGetContext('env') || 'dev';
 
-const awsEnv: cdk.Environment = {
-  account: process.env.CDK_DEFAULT_ACCOUNT || 'YOUR_AWS_ACCOUNT_ID',
-  region: 'eu-west-1',
-};
+const account = process.env.CDK_DEFAULT_ACCOUNT || 'YOUR_AWS_ACCOUNT_ID';
+const primaryRegion = 'eu-west-1';
+
+const awsEnv: cdk.Environment = { account, region: primaryRegion };
+const usEast1Env: cdk.Environment = { account, region: 'us-east-1' };
 
 const envConfig: Record<string, {
   frontendDomain: string;
@@ -40,7 +42,19 @@ if (!config) {
   throw new Error(`Unknown environment: ${envName}. Use --context env=dev or --context env=prod`);
 }
 
-// DNS & Certificates
+// CloudFront certificate (must be in us-east-1)
+const cloudfrontCertStack = new CloudFrontCertStack(
+  app,
+  `${config.stackPrefix}CloudFrontCertStack`,
+  {
+    env: usEast1Env,
+    crossRegionReferences: true,
+    frontendDomain: config.frontendDomain,
+    parentDomain: config.parentDomain,
+  },
+);
+
+// Regional DNS (hosted zone + API cert in eu-west-1)
 const dnsStack = new DnsStack(app, `${config.stackPrefix}DnsStack`, {
   env: awsEnv,
   frontendDomain: config.frontendDomain,
@@ -72,19 +86,22 @@ const apiStack = new ApiStack(app, `${config.stackPrefix}ApiStack`, {
   certificate: dnsStack.apiCertificate,
   hostedZone: dnsStack.hostedZone,
   apiDomain: config.apiDomain,
+  frontendDomain: config.frontendDomain,
   envName,
 });
 apiStack.addDependency(dnsStack);
 apiStack.addDependency(databaseStack);
 apiStack.addDependency(authStack);
 
-// Frontend (uses us-east-1 cert for CloudFront)
+// Frontend (uses us-east-1 cert for CloudFront via cross-region reference)
 const frontendStack = new FrontendStack(app, `${config.stackPrefix}FrontendStack`, {
   env: awsEnv,
-  certificate: dnsStack.cloudfrontCertificate,
+  crossRegionReferences: true,
+  certificate: cloudfrontCertStack.certificate,
   hostedZone: dnsStack.hostedZone,
   frontendDomain: config.frontendDomain,
 });
 frontendStack.addDependency(dnsStack);
+frontendStack.addDependency(cloudfrontCertStack);
 
 app.synth();

@@ -24,10 +24,12 @@ interface AuthContextValue {
   user: AuthUser | null;
   farm: UserFarm | null;
   loading: boolean;
-  signUp: (email: string, password: string) => Promise<CognitoUser>;
+  signUp: (email: string, password: string, name?: string) => Promise<CognitoUser>;
   confirmSignUp: (email: string, code: string) => Promise<void>;
   signIn: (email: string, password: string) => Promise<void>;
   signOut: () => void;
+  forgotPassword: (email: string) => Promise<void>;
+  confirmPassword: (email: string, code: string, newPassword: string) => Promise<void>;
   getSession: () => Promise<CognitoUserSession | null>;
   getIdToken: () => Promise<string | null>;
   setFarm: (farm: UserFarm | null) => void;
@@ -71,7 +73,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (cancelled) return;
         if (session) {
           const payload = session.getIdToken().decodePayload();
-          setUser({ userId: payload.sub, email: payload.email });
+          setUser({ userId: payload.sub, email: payload.email, name: payload.name ?? null });
           // Try to fetch farm association
           await fetchFarm(session.getIdToken().getJwtToken());
         }
@@ -119,9 +121,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   const signUp = useCallback(
-    (email: string, password: string): Promise<CognitoUser> => {
+    (email: string, password: string, name?: string): Promise<CognitoUser> => {
       const attributes = [
         new CognitoUserAttribute({ Name: 'email', Value: email }),
+        ...(name ? [new CognitoUserAttribute({ Name: 'name', Value: name })] : []),
       ];
       return new Promise((resolve, reject) => {
         userPool.signUp(email, password, attributes, [], (err, result) => {
@@ -166,7 +169,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         cognitoUser.authenticateUser(authDetails, {
           onSuccess: async (session) => {
             const payload = session.getIdToken().decodePayload();
-            setUser({ userId: payload.sub, email: payload.email });
+            setUser({ userId: payload.sub, email: payload.email, name: payload.name ?? null });
             await fetchFarm(session.getIdToken().getJwtToken());
             resolve();
           },
@@ -186,6 +189,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setFarm(null);
   }, []);
 
+  const forgotPassword = useCallback(
+    (email: string): Promise<void> => {
+      const cognitoUser = new CognitoUser({
+        Username: email,
+        Pool: userPool,
+      });
+      return new Promise((resolve, reject) => {
+        cognitoUser.forgotPassword({
+          onSuccess: () => resolve(),
+          onFailure: (err) => reject(err),
+        });
+      });
+    },
+    [],
+  );
+
+  const confirmPassword = useCallback(
+    (email: string, code: string, newPassword: string): Promise<void> => {
+      const cognitoUser = new CognitoUser({
+        Username: email,
+        Pool: userPool,
+      });
+      return new Promise((resolve, reject) => {
+        cognitoUser.confirmPassword(code, newPassword, {
+          onSuccess: () => resolve(),
+          onFailure: (err) => reject(err),
+        });
+      });
+    },
+    [],
+  );
+
   return (
     <AuthContext.Provider
       value={{
@@ -196,6 +231,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         confirmSignUp,
         signIn,
         signOut,
+        forgotPassword,
+        confirmPassword,
         getSession,
         getIdToken,
         setFarm,

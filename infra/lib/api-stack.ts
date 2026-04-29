@@ -20,6 +20,7 @@ export interface ApiStackProps extends cdk.StackProps {
   certificate: acm.ICertificate;
   hostedZone: route53.IHostedZone;
   apiDomain: string;
+  frontendDomain: string;
   envName: string;
 }
 
@@ -27,7 +28,7 @@ export class ApiStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: ApiStackProps) {
     super(scope, id, props);
 
-    const { table, tableName, userPoolId, userPoolClientId, apiDomain, envName, certificate, hostedZone } = props;
+    const { table, tableName, userPoolId, userPoolClientId, apiDomain, frontendDomain, envName, certificate, hostedZone } = props;
 
     // --- HTTP API ---
     const httpApi = new apigwv2.HttpApi(this, 'HttpApi', {
@@ -51,6 +52,7 @@ export class ApiStack extends cdk.Stack {
       ENV_NAME: envName,
       USER_POOL_ID: userPoolId,
       USER_POOL_CLIENT_ID: userPoolClientId,
+      FRONTEND_DOMAIN: frontendDomain,
     };
 
     // --- Helper to create a NodejsFunction ---
@@ -78,7 +80,6 @@ export class ApiStack extends cdk.Stack {
     const dailyEntryFn = createLambda('DailyEntryFn', 'daily-entry');
     const feedPurchaseFn = createLambda('FeedPurchaseFn', 'feed-purchase');
     const birdSalesFn = createLambda('BirdSalesFn', 'bird-sales');
-    const eggSalesFn = createLambda('EggSalesFn', 'egg-sales');
     const expensesFn = createLambda('ExpensesFn', 'expenses');
     const vaccinationFn = createLambda('VaccinationFn', 'vaccination');
     const mortalityFn = createLambda('MortalityFn', 'mortality');
@@ -88,13 +89,24 @@ export class ApiStack extends cdk.Stack {
     const reportsFn = createLambda('ReportsFn', 'reports');
     const teamMgmtFn = createLambda('TeamMgmtFn', 'team-mgmt');
 
+    // --- House / Layer Lambda Functions ---
+    const houseMgmtFn = createLambda('HouseMgmtFn', 'house-mgmt');
+    const birdAdditionFn = createLambda('BirdAdditionFn', 'bird-addition');
+    const houseDailyEntryFn = createLambda('HouseDailyEntryFn', 'house-daily-entry');
+    const houseEggSalesFn = createLambda('HouseEggSalesFn', 'house-egg-sales');
+    const houseBirdSalesFn = createLambda('HouseBirdSalesFn', 'house-bird-sales');
+    const houseFeedPurchaseFn = createLambda('HouseFeedPurchaseFn', 'house-feed-purchase');
+    const houseExpensesFn = createLambda('HouseExpensesFn', 'house-expenses');
+    const houseVaccinationFn = createLambda('HouseVaccinationFn', 'house-vaccination');
+    const houseMortalityFn = createLambda('HouseMortalityFn', 'house-mortality');
+    const houseHomeUseFn = createLambda('HouseHomeUseFn', 'house-home-use');
+
     // --- Route Integrations ---
     const farmOnboardIntegration = new apigwv2Integrations.HttpLambdaIntegration('FarmOnboardInt', farmOnboardFn);
     const batchMgmtIntegration = new apigwv2Integrations.HttpLambdaIntegration('BatchMgmtInt', batchMgmtFn);
     const dailyEntryIntegration = new apigwv2Integrations.HttpLambdaIntegration('DailyEntryInt', dailyEntryFn);
     const feedPurchaseIntegration = new apigwv2Integrations.HttpLambdaIntegration('FeedPurchaseInt', feedPurchaseFn);
     const birdSalesIntegration = new apigwv2Integrations.HttpLambdaIntegration('BirdSalesInt', birdSalesFn);
-    const eggSalesIntegration = new apigwv2Integrations.HttpLambdaIntegration('EggSalesInt', eggSalesFn);
     const expensesIntegration = new apigwv2Integrations.HttpLambdaIntegration('ExpensesInt', expensesFn);
     const vaccinationIntegration = new apigwv2Integrations.HttpLambdaIntegration('VaccinationInt', vaccinationFn);
     const mortalityIntegration = new apigwv2Integrations.HttpLambdaIntegration('MortalityInt', mortalityFn);
@@ -103,6 +115,18 @@ export class ApiStack extends cdk.Stack {
     const dashboardIntegration = new apigwv2Integrations.HttpLambdaIntegration('DashboardInt', dashboardFn);
     const reportsIntegration = new apigwv2Integrations.HttpLambdaIntegration('ReportsInt', reportsFn);
     const teamMgmtIntegration = new apigwv2Integrations.HttpLambdaIntegration('TeamMgmtInt', teamMgmtFn);
+
+    // House / Layer integrations
+    const houseMgmtIntegration = new apigwv2Integrations.HttpLambdaIntegration('HouseMgmtInt', houseMgmtFn);
+    const birdAdditionIntegration = new apigwv2Integrations.HttpLambdaIntegration('BirdAdditionInt', birdAdditionFn);
+    const houseDailyEntryIntegration = new apigwv2Integrations.HttpLambdaIntegration('HouseDailyEntryInt', houseDailyEntryFn);
+    const houseEggSalesIntegration = new apigwv2Integrations.HttpLambdaIntegration('HouseEggSalesInt', houseEggSalesFn);
+    const houseBirdSalesIntegration = new apigwv2Integrations.HttpLambdaIntegration('HouseBirdSalesInt', houseBirdSalesFn);
+    const houseFeedPurchaseIntegration = new apigwv2Integrations.HttpLambdaIntegration('HouseFeedPurchaseInt', houseFeedPurchaseFn);
+    const houseExpensesIntegration = new apigwv2Integrations.HttpLambdaIntegration('HouseExpensesInt', houseExpensesFn);
+    const houseVaccinationIntegration = new apigwv2Integrations.HttpLambdaIntegration('HouseVaccinationInt', houseVaccinationFn);
+    const houseMortalityIntegration = new apigwv2Integrations.HttpLambdaIntegration('HouseMortalityInt', houseMortalityFn);
+    const houseHomeUseIntegration = new apigwv2Integrations.HttpLambdaIntegration('HouseHomeUseInt', houseHomeUseFn);
 
     // --- Routes ---
     // farmOnboard: POST /farms, GET /farms/me
@@ -127,10 +151,6 @@ export class ApiStack extends cdk.Stack {
     // birdSales: POST /batches/{id}/bird-sales, GET /batches/{id}/bird-sales
     httpApi.addRoutes({ path: '/batches/{id}/bird-sales', methods: [apigwv2.HttpMethod.POST], integration: birdSalesIntegration, authorizer });
     httpApi.addRoutes({ path: '/batches/{id}/bird-sales', methods: [apigwv2.HttpMethod.GET], integration: birdSalesIntegration, authorizer });
-
-    // eggSales: POST /batches/{id}/egg-sales, GET /batches/{id}/egg-sales
-    httpApi.addRoutes({ path: '/batches/{id}/egg-sales', methods: [apigwv2.HttpMethod.POST], integration: eggSalesIntegration, authorizer });
-    httpApi.addRoutes({ path: '/batches/{id}/egg-sales', methods: [apigwv2.HttpMethod.GET], integration: eggSalesIntegration, authorizer });
 
     // expenses: POST /batches/{id}/expenses, GET /batches/{id}/expenses
     httpApi.addRoutes({ path: '/batches/{id}/expenses', methods: [apigwv2.HttpMethod.POST], integration: expensesIntegration, authorizer });
@@ -166,6 +186,55 @@ export class ApiStack extends cdk.Stack {
     httpApi.addRoutes({ path: '/farms/team', methods: [apigwv2.HttpMethod.GET], integration: teamMgmtIntegration, authorizer });
     httpApi.addRoutes({ path: '/farms/team/{userId}', methods: [apigwv2.HttpMethod.PUT], integration: teamMgmtIntegration, authorizer });
     httpApi.addRoutes({ path: '/farms/team/{userId}', methods: [apigwv2.HttpMethod.DELETE], integration: teamMgmtIntegration, authorizer });
+
+    // ── House / Layer routes ──────────────────────────────────────────
+    // houseMgmt: POST /houses, GET /houses, GET /houses/{houseId}, PUT /houses/{houseId}, DELETE /houses/{houseId}
+    httpApi.addRoutes({ path: '/houses', methods: [apigwv2.HttpMethod.POST], integration: houseMgmtIntegration, authorizer });
+    httpApi.addRoutes({ path: '/houses', methods: [apigwv2.HttpMethod.GET], integration: houseMgmtIntegration, authorizer });
+    httpApi.addRoutes({ path: '/houses/{houseId}', methods: [apigwv2.HttpMethod.GET], integration: houseMgmtIntegration, authorizer });
+    httpApi.addRoutes({ path: '/houses/{houseId}', methods: [apigwv2.HttpMethod.PUT], integration: houseMgmtIntegration, authorizer });
+    httpApi.addRoutes({ path: '/houses/{houseId}', methods: [apigwv2.HttpMethod.DELETE], integration: houseMgmtIntegration, authorizer });
+
+    // birdAddition: POST /houses/{houseId}/bird-additions, GET /houses/{houseId}/bird-additions, DELETE /houses/{houseId}/bird-additions/{recordId}
+    httpApi.addRoutes({ path: '/houses/{houseId}/bird-additions', methods: [apigwv2.HttpMethod.POST], integration: birdAdditionIntegration, authorizer });
+    httpApi.addRoutes({ path: '/houses/{houseId}/bird-additions', methods: [apigwv2.HttpMethod.GET], integration: birdAdditionIntegration, authorizer });
+    httpApi.addRoutes({ path: '/houses/{houseId}/bird-additions/{recordId}', methods: [apigwv2.HttpMethod.DELETE], integration: birdAdditionIntegration, authorizer });
+
+    // houseDailyEntry: POST /houses/{houseId}/daily, GET /houses/{houseId}/daily, GET /houses/{houseId}/daily/{date}
+    httpApi.addRoutes({ path: '/houses/{houseId}/daily', methods: [apigwv2.HttpMethod.POST], integration: houseDailyEntryIntegration, authorizer });
+    httpApi.addRoutes({ path: '/houses/{houseId}/daily', methods: [apigwv2.HttpMethod.GET], integration: houseDailyEntryIntegration, authorizer });
+    httpApi.addRoutes({ path: '/houses/{houseId}/daily/{date}', methods: [apigwv2.HttpMethod.GET], integration: houseDailyEntryIntegration, authorizer });
+
+    // houseEggSales: POST /houses/{houseId}/egg-sales, GET /houses/{houseId}/egg-sales
+    httpApi.addRoutes({ path: '/houses/{houseId}/egg-sales', methods: [apigwv2.HttpMethod.POST], integration: houseEggSalesIntegration, authorizer });
+    httpApi.addRoutes({ path: '/houses/{houseId}/egg-sales', methods: [apigwv2.HttpMethod.GET], integration: houseEggSalesIntegration, authorizer });
+
+    // houseBirdSales: POST /houses/{houseId}/bird-sales, GET /houses/{houseId}/bird-sales
+    httpApi.addRoutes({ path: '/houses/{houseId}/bird-sales', methods: [apigwv2.HttpMethod.POST], integration: houseBirdSalesIntegration, authorizer });
+    httpApi.addRoutes({ path: '/houses/{houseId}/bird-sales', methods: [apigwv2.HttpMethod.GET], integration: houseBirdSalesIntegration, authorizer });
+
+    // houseFeedPurchase: POST /houses/{houseId}/feed, GET /houses/{houseId}/feed
+    httpApi.addRoutes({ path: '/houses/{houseId}/feed', methods: [apigwv2.HttpMethod.POST], integration: houseFeedPurchaseIntegration, authorizer });
+    httpApi.addRoutes({ path: '/houses/{houseId}/feed', methods: [apigwv2.HttpMethod.GET], integration: houseFeedPurchaseIntegration, authorizer });
+
+    // houseExpenses: POST /houses/{houseId}/expenses, GET /houses/{houseId}/expenses
+    httpApi.addRoutes({ path: '/houses/{houseId}/expenses', methods: [apigwv2.HttpMethod.POST], integration: houseExpensesIntegration, authorizer });
+    httpApi.addRoutes({ path: '/houses/{houseId}/expenses', methods: [apigwv2.HttpMethod.GET], integration: houseExpensesIntegration, authorizer });
+
+    // houseVaccination: POST /houses/{houseId}/vaccinations, GET /houses/{houseId}/vaccinations
+    httpApi.addRoutes({ path: '/houses/{houseId}/vaccinations', methods: [apigwv2.HttpMethod.POST], integration: houseVaccinationIntegration, authorizer });
+    httpApi.addRoutes({ path: '/houses/{houseId}/vaccinations', methods: [apigwv2.HttpMethod.GET], integration: houseVaccinationIntegration, authorizer });
+
+    // houseMortality: POST /houses/{houseId}/mortality, GET /houses/{houseId}/mortality
+    httpApi.addRoutes({ path: '/houses/{houseId}/mortality', methods: [apigwv2.HttpMethod.POST], integration: houseMortalityIntegration, authorizer });
+    httpApi.addRoutes({ path: '/houses/{houseId}/mortality', methods: [apigwv2.HttpMethod.GET], integration: houseMortalityIntegration, authorizer });
+
+    // houseHomeUse: POST /houses/{houseId}/home-use, GET /houses/{houseId}/home-use
+    httpApi.addRoutes({ path: '/houses/{houseId}/home-use', methods: [apigwv2.HttpMethod.POST], integration: houseHomeUseIntegration, authorizer });
+    httpApi.addRoutes({ path: '/houses/{houseId}/home-use', methods: [apigwv2.HttpMethod.GET], integration: houseHomeUseIntegration, authorizer });
+
+    // houseDashboard: GET /houses/{houseId}/dashboard (handled by dashboard Lambda, extended below)
+    httpApi.addRoutes({ path: '/houses/{houseId}/dashboard', methods: [apigwv2.HttpMethod.GET], integration: dashboardIntegration, authorizer });
 
     // --- Custom Domain ---
     const domainName = new apigwv2.DomainName(this, 'ApiDomainName', {

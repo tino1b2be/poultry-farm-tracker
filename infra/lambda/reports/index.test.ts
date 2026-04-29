@@ -345,8 +345,9 @@ describe('reports handler', () => {
       await handler(event);
 
       // Verify GSI-2 queries were made with correct prefixes
+      // 7 batch record types + 6 house record types = 13 total
       const calls = vi.mocked(query).mock.calls;
-      expect(calls.length).toBe(7); // 7 record types
+      expect(calls.length).toBe(13);
       for (const call of calls) {
         expect(call[0]).toBe('FARM#farm-1');
         expect(call[2]).toBe('GSI2');
