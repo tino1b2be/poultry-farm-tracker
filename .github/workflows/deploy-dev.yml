@@ -18,7 +18,26 @@ env:
   OWNER_ID: REDACTED_OWNER_ID
 
 jobs:
+  # Detect which parts of the repo changed
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.filter.outputs.backend }}
+      frontend: ${{ steps.filter.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            backend:
+              - 'infra/**'
+            frontend:
+              - 'frontend/**'
+
   test:
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -34,7 +53,8 @@ jobs:
       - run: npx vitest --run
 
   deploy-backend:
-    needs: test
+    needs: [changes, test]
+    if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -58,7 +78,8 @@ jobs:
         run: npx cdk deploy --all --context env=${{ env.CDK_ENV }} --require-approval never
 
   deploy-frontend:
-    needs: test
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -83,8 +104,8 @@ jobs:
         run: aws cloudfront create-invalidation --distribution-id ${{ env.CLOUDFRONT_DIST_ID }} --paths '/*'
 
   seed-data:
-    needs: [deploy-backend]
-    if: vars.SEED_DATA == 'true'
+    needs: [changes, deploy-backend]
+    if: needs.changes.outputs.backend == 'true' && vars.SEED_DATA == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
