@@ -3,22 +3,24 @@ name: Deploy Prod
 on:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   id-token: write
   contents: read
 
 env:
-  AWS_REGION: eu-west-1
+  AWS_REGION: ${{ vars.AWS_REGION || 'eu-west-1' }}
   CDK_ENV: prod
 
 jobs:
   # ── Step 1: detect which parts of the repo changed ──────────────
+  # On workflow_dispatch, always deploy everything
   changes:
     runs-on: ubuntu-latest
     outputs:
-      backend: ${{ steps.filter.outputs.backend }}
-      frontend: ${{ steps.filter.outputs.frontend }}
+      backend: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.backend }}
+      frontend: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.frontend }}
     steps:
       - uses: actions/checkout@v4
       - uses: dorny/paths-filter@v3
@@ -67,10 +69,6 @@ jobs:
         run: npx tsc -b --noEmit
       - name: Build check
         run: npm run build
-        env:
-          VITE_API_BASE_URL: https://api-poultry.example.com
-          VITE_COGNITO_USER_POOL_ID: placeholder
-          VITE_COGNITO_CLIENT_ID: placeholder
 
   # ── Step 3: deploy — backend and frontend in parallel ───────────
   deploy-backend:
@@ -94,9 +92,9 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
       - run: npm ci
       - name: Bootstrap CDK in us-east-1 (for CloudFront cert)
-        run: npx cdk bootstrap aws://YOUR_AWS_ACCOUNT_ID/us-east-1 --context env=${{ env.CDK_ENV }}
+        run: npx cdk bootstrap aws://${{ vars.AWS_ACCOUNT_ID }}/us-east-1 --context env=${{ env.CDK_ENV }} --context parentDomain=${{ vars.PARENT_DOMAIN }}
       - name: CDK deploy all stacks
-        run: npx cdk deploy --all --context env=${{ env.CDK_ENV }} --require-approval never
+        run: npx cdk deploy --all --context env=${{ env.CDK_ENV }} --context parentDomain=${{ vars.PARENT_DOMAIN }} --require-approval never
 
   deploy-frontend:
     needs: [changes, test-frontend]
@@ -120,7 +118,7 @@ jobs:
       - run: npm ci
       - run: npm run build
         env:
-          VITE_API_BASE_URL: https://api-poultry.example.com
+          VITE_API_BASE_URL: ${{ vars.PROD_API_BASE_URL }}
           VITE_COGNITO_USER_POOL_ID: ${{ vars.PROD_COGNITO_USER_POOL_ID }}
           VITE_COGNITO_CLIENT_ID: ${{ vars.PROD_COGNITO_CLIENT_ID }}
       - name: Deploy to S3

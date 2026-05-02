@@ -9,9 +9,9 @@
  *   - Layers:   FARM#{farmId} / HOUSE#{houseId} + house-scoped BIRDADD/DAILY/EGGSALE/etc.
  *
  * Usage:
- *   TABLE_NAME=PoultryDevDatabaseStack-PoultryFarmTable \
- *   FARM_ID=REDACTED_FARM_ID \
- *   OWNER_ID=REDACTED_OWNER_ID \
+ *   TABLE_NAME=YourDynamoDBTableName \
+ *   FARM_ID=<uuid> \
+ *   OWNER_ID=<cognito-sub> \
  *   AWS_REGION=eu-west-1 \
  *   npx tsx seed-data-iam.ts
  *
@@ -22,12 +22,17 @@ import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, PutCommand, QueryCommand, BatchWriteCommand } from '@aws-sdk/lib-dynamodb';
 import { randomUUID } from 'crypto';
 
-const TABLE_NAME = process.env.TABLE_NAME || 'PoultryDevDatabaseStack-PoultryFarmTable';
-const FARM_ID = process.env.FARM_ID || 'REDACTED_FARM_ID';
-const OWNER_ID = process.env.OWNER_ID || 'REDACTED_OWNER_ID';
+const TABLE_NAME = process.env.TABLE_NAME;
+const FARM_ID = process.env.FARM_ID;
+const OWNER_ID = process.env.OWNER_ID;
 const BASE_DATE = process.env.BASE_DATE || '2025-01-01';
 const CLEAR_FIRST = process.env.CLEAR_FIRST === 'true';
 const REGION = process.env.AWS_REGION || 'eu-west-1';
+
+if (!TABLE_NAME || !FARM_ID || !OWNER_ID) {
+  console.error('ERROR: Required env vars: TABLE_NAME, FARM_ID, OWNER_ID');
+  process.exit(1);
+}
 
 const client = new DynamoDBClient({ region: REGION });
 const db = DynamoDBDocumentClient.from(client, { marshallOptions: { removeUndefinedValues: true } });
@@ -169,7 +174,7 @@ async function clearFarmData() {
   // 4. Ensure farm META + owner USER rows exist
   await put({
     PK: farmPK(FARM_ID), SK: 'META',
-    farmId: FARM_ID, name: 'Nyere', location: 'Mutare, Zimbabwe',
+    farmId: FARM_ID, name: 'Demo Farm', location: 'Demo City',
     contact: '+000000000000', ownerId: OWNER_ID,
     createdAt: new Date().toISOString(),
   });
