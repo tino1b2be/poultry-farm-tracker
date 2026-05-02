@@ -5,13 +5,14 @@
  * Authenticates via Cognito and uses the deployed API endpoints.
  *
  * Usage:
- *   EMAIL=user@example.com PASSWORD=secret npx tsx seed-data.ts
+ *   API_BASE_URL=https://api.example.com \
+ *   COGNITO_USER_POOL_ID=eu-west-1_xxxxx \
+ *   COGNITO_CLIENT_ID=xxxxx \
+ *   EMAIL=user@example.com PASSWORD=secret \
+ *   npx tsx seed-data.ts
  *
  * Optional env vars:
- *   API_BASE_URL        (default: https://api-poultrydev.example.com)
- *   COGNITO_USER_POOL_ID (default: REDACTED_DEV_POOL_ID)
- *   COGNITO_CLIENT_ID    (default: REDACTED_DEV_CLIENT_ID)
- *   BASE_DATE            (default: 2025-01-01)
+ *   BASE_DATE (default: 2025-01-01)
  */
 
 import {
@@ -22,16 +23,16 @@ import {
 
 // ─── Configuration ───────────────────────────────────────────────────────────
 
-const API_BASE_URL = process.env.API_BASE_URL || 'https://api-poultrydev.example.com';
-const COGNITO_USER_POOL_ID = process.env.COGNITO_USER_POOL_ID || 'REDACTED_DEV_POOL_ID';
-const COGNITO_CLIENT_ID = process.env.COGNITO_CLIENT_ID || 'REDACTED_DEV_CLIENT_ID';
+const API_BASE_URL = process.env.API_BASE_URL;
+const COGNITO_USER_POOL_ID = process.env.COGNITO_USER_POOL_ID;
+const COGNITO_CLIENT_ID = process.env.COGNITO_CLIENT_ID;
 const EMAIL = process.env.EMAIL;
 const PASSWORD = process.env.PASSWORD;
 const BASE_DATE = process.env.BASE_DATE || '2025-01-01';
 
-if (!EMAIL || !PASSWORD) {
-  console.error('ERROR: EMAIL and PASSWORD environment variables are required.');
-  console.error('Usage: EMAIL=user@example.com PASSWORD=secret npx tsx seed-data.ts');
+if (!API_BASE_URL || !COGNITO_USER_POOL_ID || !COGNITO_CLIENT_ID || !EMAIL || !PASSWORD) {
+  console.error('ERROR: Required environment variables are missing.');
+  console.error('Required: API_BASE_URL, COGNITO_USER_POOL_ID, COGNITO_CLIENT_ID, EMAIL, PASSWORD');
   process.exit(1);
 }
 

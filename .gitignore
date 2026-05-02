@@ -42,3 +42,6 @@ npm-debug.log*
 .playwright-mcp/
 
 seed-screenshots/
+
+# Kiro — internal planning docs and IDE state
+.kiro/

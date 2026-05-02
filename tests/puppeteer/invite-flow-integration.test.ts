@@ -27,9 +27,9 @@ import {
 } from './setup';
 
 /* ── Test user credentials ──────────────────────────────────── */
-const OPERATOR_EMAIL = 'test+operator1@example.com';
-const VIEWER_EMAIL = 'test+viewer1@example.com';
-const TEST_PASSWORD = 'IntegrationTest123!';
+const OPERATOR_EMAIL = process.env.TEST_OPERATOR_EMAIL || 'test+operator1@example.com';
+const VIEWER_EMAIL = process.env.TEST_VIEWER_EMAIL || 'test+viewer1@example.com';
+const TEST_PASSWORD = process.env.TEST_PASSWORD || 'IntegrationTest123!';
 
 describe('Invite Flow Integration', () => {
   let browser: Browser;

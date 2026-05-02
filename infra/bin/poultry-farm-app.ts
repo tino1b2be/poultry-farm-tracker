@@ -11,11 +11,27 @@ import { FrontendStack } from '../lib/frontend-stack';
 const app = new cdk.App();
 const envName = app.node.tryGetContext('env') || 'dev';
 
-const account = process.env.CDK_DEFAULT_ACCOUNT || 'YOUR_AWS_ACCOUNT_ID';
-const primaryRegion = 'eu-west-1';
+const account = process.env.CDK_DEFAULT_ACCOUNT
+  || app.node.tryGetContext('account')
+  || process.env.AWS_ACCOUNT_ID;
+if (!account) {
+  throw new Error(
+    'AWS account ID is required. Set CDK_DEFAULT_ACCOUNT or AWS_ACCOUNT_ID env var, '
+    + 'or pass --context account=YOUR_ACCOUNT_ID',
+  );
+}
+const primaryRegion = process.env.CDK_DEFAULT_REGION
+  || app.node.tryGetContext('region')
+  || 'eu-west-1';
 
 const awsEnv: cdk.Environment = { account, region: primaryRegion };
 const usEast1Env: cdk.Environment = { account, region: 'us-east-1' };
+
+// Domain config — override via context or env vars. Default values assume
+// you own a parent domain (e.g. example.com) and have a Route 53 hosted zone.
+const parentDomain = app.node.tryGetContext('parentDomain')
+  || process.env.PARENT_DOMAIN
+  || 'example.com';
 
 const envConfig: Record<string, {
   frontendDomain: string;
@@ -24,15 +40,15 @@ const envConfig: Record<string, {
   stackPrefix: string;
 }> = {
   dev: {
-    frontendDomain: 'poultrydev.example.com',
-    apiDomain: 'api-poultrydev.example.com',
-    parentDomain: 'example.com',
+    frontendDomain: `poultrydev.${parentDomain}`,
+    apiDomain: `api-poultrydev.${parentDomain}`,
+    parentDomain,
     stackPrefix: 'PoultryDev',
   },
   prod: {
-    frontendDomain: 'poultry.example.com',
-    apiDomain: 'api-poultry.example.com',
-    parentDomain: 'example.com',
+    frontendDomain: `poultry.${parentDomain}`,
+    apiDomain: `api-poultry.${parentDomain}`,
+    parentDomain,
     stackPrefix: 'PoultryProd',
   },
 };
